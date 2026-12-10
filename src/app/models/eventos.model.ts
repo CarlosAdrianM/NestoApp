@@ -253,6 +253,17 @@ export function eventosProximos(eventos: Evento[], hoy: Date = new Date()): Even
     .sort((a, b) => dia(a.Fecha).localeCompare(dia(b.Fecha)));
 }
 
+/**
+ * Sugerencia 1617 (Nesto 09/12/26): los eventos ya celebrados (su fecha es anterior a hoy; el de hoy sigue «en curso»
+ * todo el día), del más reciente al más antiguo. «Activo» no cuenta: un desactivado sale por su fecha.
+ */
+export function eventosPasados(eventos: Evento[], hoy: Date = new Date()): Evento[] {
+  const hoyIso = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}-${String(hoy.getDate()).padStart(2, '0')}`;
+  return (eventos || [])
+    .filter(e => e && !!dia(e.Fecha) && dia(e.Fecha) < hoyIso)
+    .sort((a, b) => dia(b.Fecha).localeCompare(dia(a.Fecha)));
+}
+
 /** NestoApp#268: «7 apuntados de 10 plazas (quedan 3)», «Completo: 10 de 10 plazas» o «7 apuntados · sin límite de plazas». */
 export function textoAforo(evento: Evento): string {
   const apuntados = +(evento?.PlazasOcupadas || 0);
@@ -357,4 +368,41 @@ export function textoPlazas(evento: Evento): string {
 /** El enlace solo tiene sentido con tarjeta: con transferencia o efectivo no se genera. */
 export function seGeneraEnlace(formaPago: FormaPagoInscripcion | null, generar: boolean): boolean {
   return generar && (!formaPago || formaPago === 'Tarjeta');
+}
+
+/**
+ * NestoApp#301 (gemela de Nesto#649 / NestoAPI#887): lo que el cliente tiene que poner para pagar su inscripción por
+ * transferencia. GET api/Eventos/Inscripciones/{id}/DatosTransferencia. `Texto` va listo para pegar (una línea por dato);
+ * `Recordatorio` es para quien lo copia, no para el cliente.
+ */
+export interface DatosTransferenciaInscripcion {
+  InscripcionId: number;
+  EventoId?: number;
+  Evento?: string | null;
+  Empresa?: string | null;
+  Cliente?: string | null;
+  Contacto?: string | null;
+  Iban?: string | null;
+  Titular?: string | null;
+  Concepto?: string | null;
+  Importe?: number | null;
+  Texto: string;
+  Recordatorio?: string | null;
+}
+
+/**
+ * NestoApp#301: solo tiene sentido en una reserva pendiente de pago (la API da 409 en las demás): Reservada y no gratuita.
+ * Si la lista dice que el cliente no es de quien mira, tampoco se ofrece.
+ */
+export function sePuedenPedirDatosTransferencia(inscripcion: InscripcionEvento | null | undefined): boolean {
+  if (!inscripcion || !(+inscripcion.Id > 0)) {
+    return false;
+  }
+  if ((inscripcion.Estado || inscripcion.EstadoTexto || '').trim() !== 'Reservada') {
+    return false;
+  }
+  if ((inscripcion.Modalidad || '').trim() === 'Gratuita') {
+    return false;
+  }
+  return inscripcion.EsDeMisClientes !== false;
 }

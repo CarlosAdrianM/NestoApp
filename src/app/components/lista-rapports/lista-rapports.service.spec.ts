@@ -57,3 +57,63 @@ describe('ListaRapportsService', () => {
     });
   });
 });
+
+describe('ListaRapportsService: buscar rapports por una palabra (sugerencia 1628)', () => {
+  let service: ListaRapportsService;
+  let http: HttpTestingController;
+  let usuario: Usuario;
+  const esBusqueda = (r: any) => r.url.endsWith('/SeguimientosClientes') && r.params.has('filtro');
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [Usuario, { provide: CacheService, useValue: {} }, provideHttpClient(withInterceptorsFromDi()), provideHttpClientTesting()]
+    });
+    service = TestBed.inject(ListaRapportsService);
+    http = TestBed.inject(HttpTestingController);
+    usuario = TestBed.inject(Usuario);
+    usuario.vendedor = 'PEL';
+    usuario.permitirVerTodosLosPedidos = false;
+  });
+  afterEach(() => http.verify());
+
+  it('el vendedor busca con la acción de alcance por token: sin vendedor y nunca «todos»', () => {
+    let datos: any;
+    service.cargarRapportsFiltrados('presoterapia').subscribe(d => datos = d);
+
+    const peticion = http.expectOne(esBusqueda);
+    expect(peticion.request.params.get('filtro')).toBe('presoterapia');
+    expect(peticion.request.params.get('todosLosVendedores')).toBe('false');
+    expect(peticion.request.params.has('vendedor')).toBeFalse();
+    peticion.flush([{ Id: 1 }]);
+    expect(datos).toEqual([{ Id: 1 }]);
+  });
+
+  it('con una API anterior (404) cae a la búsqueda de siempre con su vendedor', () => {
+    let datos: any;
+    service.cargarRapportsFiltrados('presoterapia').subscribe(d => datos = d);
+    http.expectOne(esBusqueda).flush('', { status: 404, statusText: 'Not Found' });
+
+    const antigua = http.expectOne(esBusqueda);
+    expect(antigua.request.params.get('vendedor')).toBe('PEL');
+    expect(antigua.request.params.has('todosLosVendedores')).toBeFalse();
+    antigua.flush([{ Id: 2 }]);
+    expect(datos).toEqual([{ Id: 2 }]);
+  });
+
+  it('otro error (500) no se disfraza: llega al que llama', () => {
+    let error: any;
+    service.cargarRapportsFiltrados('presoterapia').subscribe({ next: () => { }, error: e => error = e });
+    http.expectOne(esBusqueda).flush('', { status: 500, statusText: 'Error' });
+    expect(error).toBeTruthy();
+  });
+
+  it('quien ya veía los de todos sigue con la búsqueda de siempre, con el vendedor vacío', () => {
+    usuario.permitirVerTodosLosPedidos = true;
+    service.cargarRapportsFiltrados('presoterapia').subscribe();
+
+    const peticion = http.expectOne(esBusqueda);
+    expect(peticion.request.params.get('vendedor')).toBe('');
+    expect(peticion.request.params.has('todosLosVendedores')).toBeFalse();
+    peticion.flush([]);
+  });
+});

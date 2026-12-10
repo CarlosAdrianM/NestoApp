@@ -27,6 +27,35 @@ describe('ClienteService', () => {
     expect(service).toBeTruthy();
   });
 
+  describe('cambio de forma fiscal (#300, NestoAPI#876)', () => {
+    it('la previa pide lo que cambiaría y los pedidos pendientes del cliente anterior', () => {
+      service.leerPreviaCambioFiscal('1', ' 37283 ', '42178').subscribe();
+
+      const req = httpMock.expectOne(r => r.url === Configuracion.API_URL + '/Clientes/CambioFiscal/Previa');
+      expect(req.request.method).toBe('GET');
+      expect(req.request.params.get('empresa')).toBe('1');
+      expect(req.request.params.get('clienteAnterior')).toBe('37283');
+      expect(req.request.params.get('clienteNuevo')).toBe('42178');
+      req.flush({ PedidosPendientes: [] });
+    });
+
+    it('pasar pedidos: el ensayo y el de verdad van al mismo sitio con ensayo=true o false', () => {
+      const peticion = { Empresa: '1', ClienteAnterior: '37283', ClienteNuevo: '42178', Pedidos: [931001] };
+
+      service.pasarPedidosCambioFiscal(peticion, true).subscribe();
+      const ensayo = httpMock.expectOne(r => r.url === Configuracion.API_URL + '/Clientes/CambioFiscal/PasarPedidos');
+      expect(ensayo.request.method).toBe('POST');
+      expect(ensayo.request.params.get('ensayo')).toBe('true');
+      expect(ensayo.request.body).toEqual(peticion);
+      ensayo.flush({ Ensayo: true, Pedidos: [] });
+
+      service.pasarPedidosCambioFiscal(peticion, false).subscribe();
+      const real = httpMock.expectOne(r => r.url === Configuracion.API_URL + '/Clientes/CambioFiscal/PasarPedidos');
+      expect(real.request.params.get('ensayo')).toBe('false');
+      real.flush({ Ensayo: false, Pedidos: [] });
+    });
+  });
+
   describe('getNifIncorrectos (issue #157)', () => {
     it('filtra por vendedor cuando se le pasa', () => {
       service.getNifIncorrectos('12').subscribe();

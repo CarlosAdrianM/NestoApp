@@ -1,4 +1,4 @@
-import { EnvioDevuelto, enviosDevueltosSinContestar, enviosDevueltosVisibles, esEnvioDevueltoOIncidentado, textoDevueltosSinContestar, estaDecidido, textoDecisionEnvio, textoEstadoEnvioDevuelto, textoResultadoDecision } from './envio-devuelto.model';
+import { EnvioDevuelto, enviosDevueltosSinContestar, sigueEnRepartoConIncidencia, enviosDevueltosVisibles, esEnvioDevueltoOIncidentado, textoDevueltosSinContestar, estaDecidido, textoDecisionEnvio, textoEstadoEnvioDevuelto, textoResultadoDecision } from './envio-devuelto.model';
 
 /** NestoApp#267 (NestoAPI#699, corte 2): envíos devueltos y la decisión del vendedor. */
 describe('Envíos devueltos (#267)', () => {
@@ -58,10 +58,20 @@ describe('Envíos devueltos sin contestar (#273)', () => {
   });
 
   it('cuenta los del vendedor que siguen sin decidir', () => {
-    const lista = [envio({ Numero: 1 }), envio({ Numero: 2, Decision: 'Abonar' }), envio({ Numero: 3, Vendedor: 'OTRO' }), envio({ Numero: 4, Estado: 3 })];
+    const lista = [envio({ Numero: 1 }), envio({ Numero: 2, Decision: 'Abonar' }), envio({ Numero: 3, Vendedor: 'OTRO' }), envio({ Numero: 4, Estado: 3, Vuelve: true })];
     expect(enviosDevueltosSinContestar(lista, 'JM').map(e => e.Numero).sort()).toEqual([1, 4]);
     expect(enviosDevueltosSinContestar(lista, null).length).toBe(3);
     expect(enviosDevueltosSinContestar(null, 'JM')).toEqual([]);
+  });
+
+  it('#308: un incidentado sin devolución solicitada ni caja de vuelta sigue en reparto y no espera respuesta', () => {
+    expect(sigueEnRepartoConIncidencia(envio({ Estado: 3 }))).toBeTrue();
+    expect(sigueEnRepartoConIncidencia(envio({ Estado: 3, Vuelve: true }))).toBeFalse();
+    expect(sigueEnRepartoConIncidencia(envio({ Estado: 3, HaVuelto: true }))).toBeFalse();
+    expect(sigueEnRepartoConIncidencia(envio({ Estado: 3, Decision: 'Reenviar' }))).toBeFalse();
+    expect(sigueEnRepartoConIncidencia(envio({ Estado: 4 }))).toBeFalse();
+    expect(sigueEnRepartoConIncidencia(null)).toBeFalse();
+    expect(enviosDevueltosSinContestar([envio({ Numero: 1 }), envio({ Numero: 2, Estado: 3 })], 'JM').map(e => e.Numero)).toEqual([1]);
   });
 
   it('el texto del aviso, en singular y en plural; sin ninguno, nada', () => {

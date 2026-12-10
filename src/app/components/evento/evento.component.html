@@ -88,6 +88,11 @@
           <ion-badge *ngIf="inscripcion.EsDeMisClientes" color="primary">Mi cliente</ion-badge>
         </p>
       </ion-label>
+      <!-- NestoApp#301: los datos para que el cliente pague la reserva por transferencia -->
+      <ion-button *ngIf="hayDatosTransferencia(inscripcion)" slot="end" fill="clear" (click)="copiarDatosTransferencia(inscripcion)"
+        aria-label="Copiar datos de transferencia" title="Copiar datos de transferencia" globoAncla="evento.DatosTransferencia">
+        <ion-icon slot="icon-only" name="card-outline"></ion-icon>
+      </ion-button>
     </ion-item>
   </ion-list>
 </ion-content>

@@ -10,8 +10,9 @@ import { Evento, EventoCurso, InscribirEvento, InscripcionEvento } from 'src/app
 export class EventosService {
   constructor(private http: HttpClient) { }
 
-  public leerEventos(empresa: string): Observable<Evento[]> {
-    const params = new HttpParams().set('empresa', empresa).set('soloActivos', 'true');
+  /** `soloActivos` a false trae también los pasados y los desactivados (sugerencia 1617: pestaña «Pasados»). */
+  public leerEventos(empresa: string, soloActivos: boolean = true): Observable<Evento[]> {
+    const params = new HttpParams().set('empresa', empresa).set('soloActivos', soloActivos ? 'true' : 'false');
     return this.http.get<Evento[]>(`${Configuracion.API_URL}/Eventos`, { params }).pipe(map(eventos => eventos || []));
   }
 

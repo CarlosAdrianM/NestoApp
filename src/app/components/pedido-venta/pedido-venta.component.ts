@@ -1,19 +1,19 @@
-import { Component } from '@angular/core';
+import { Component, OnDestroy } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { FirebaseAnalytics } from 'src/app/services/firebase-analytics.service';
-import { NavController, AlertController, LoadingController, NavParams, ModalController, IonicSafeString, ActionSheetController, ToastController } from '@ionic/angular';
+import { NavController, AlertController, LoadingController, NavParams, ModalController, IonicSafeString, ActionSheetController, ToastController, Platform } from '@ionic/angular';
 import { Browser } from '@capacitor/browser';
 import { Usuario } from 'src/app/models/Usuario';
 import { Configuracion } from '../configuracion/configuracion/configuracion.component';
 import { LineaVenta } from '../linea-venta/linea-venta';
-import { firstValueFrom, Observable } from 'rxjs';
+import { firstValueFrom, Observable, Subscription } from 'rxjs';
 import { PedidoVenta } from './pedido-venta';
 import { PedidoVentaService, AGENCIA_LA_ELIGE_EL_COMPARADOR } from './pedido-venta.service';
 import { PlantillaVentaService } from '../plantilla-venta/plantilla-venta.service';
 import { ParametrosIva } from 'src/app/models/parametros-iva.model';
 import { ErrorHandlerService } from 'src/app/services/error-handler.service';
 import { ApiErrorCode, ProcessedApiError } from 'src/app/models/api-error.model';
-import { LISTA_MODOS_SERVICIO, MODOS_SERVICIO, esTodoJunto, modoEfectivo, leerModoServicioNoPermitido, leerModoConPicking, nombreModo, esRetenido, NOMBRE_MODO_RETENIDO, ModoServicioItem, ORIGEN_MODO_SERVICIO, listaModosServicioOfrecidos, explicacionJuntoConLoPendiente } from 'src/app/models/modos-servicio.model';
+import { LISTA_MODOS_SERVICIO, MODOS_SERVICIO, esTodoJunto, modoEfectivo, leerModoServicioNoPermitido, leerModoConPicking, nombreModo, esRetenido, NOMBRE_MODO_RETENIDO, ModoServicioItem, ORIGEN_MODO_SERVICIO, listaModosServicioOfrecidos, explicacionJuntoConLoPendiente, esModoPermitido, esJuntoConLoPendiente } from 'src/app/models/modos-servicio.model';
 import {
     EleccionCampanaSoloEnStock, TITULO_CAMPANA_SOLO_EN_STOCK, cambioQueImportaAlStockDeCampana, hayQuePreguntarCampanaSoloEnStock,
     mensajesCampanaSoloEnStock, textoPreguntaCampanaSoloEnStock
@@ -22,8 +22,12 @@ import { CampanaSoloEnStockService } from 'src/app/services/campana-solo-en-stoc
 import {
     AMPLIACION_PEDIDO_NUEVO, AMPLIACION_PEDIR_ALMACEN, OpcionAmpliacionEnPreparacion, PedidoEnPreparacion, TEXTO_AMPLIACION_PEDIDO_NUEVO,
     TEXTO_AMPLIACION_PEDIR_ALMACEN, TITULO_PEDIDO_EN_PREPARACION, leerPedidoCambiado, leerPedidoEnPreparacion,
-    mensajesAmpliacionEnPreparacion, pedidoNuevoDeLaAmpliacion, usuarioQueCambioElPedido
+    mensajesAmpliacionEnPreparacion, pedidoNuevoDeLaAmpliacion, usuarioQueCambioElPedido, esLineaDePortes, TEXTO_PORTES_SOLO_LECTURA,
+    leerBorradoConInscripciones
 } from 'src/app/models/guardado-pedido.model';
+import { PedidoEnPantalla, VersionPedido, autorDelCambio, fechaMasReciente, otroQueLoCambio, pickingsDelPedido, sePuedeAdoptarLaVersion, soloHaCambiadoElPicking, textoPedidoCambiado, versionDelError } from 'src/app/models/version-pedido.model';
+import { VersionPedidoService } from 'src/app/services/version-pedido.service';
+import { Events } from 'src/app/services/events.service';
 import {
     ConflictoPedido, TEXTO_CONFIRMAR_RECARGAR_SIN_CAMBIOS, TEXTO_NO_SE_HA_RECARGADO, TEXTO_PUEDE_RECARGAR_CONSERVANDO,
     TEXTO_RECARGADO_CON_CAMBIOS, TEXTO_RECARGADO_SIN_CAMBIOS, TEXTO_RECARGAR_CONSERVANDO, TEXTO_RECARGAR_SIN_CAMBIOS, TEXTO_SIN_FOTO,
@@ -36,9 +40,10 @@ import { RetencionPedido, hastaFechaParaApi, textoRetencion } from 'src/app/mode
 import { DecisionRetencionPorFalta, RetencionPorFalta, retencionPendienteDelPedido, textoRetencionPorFalta } from 'src/app/models/retencion-por-falta.model';
 import { DisponibilidadPagoAPlazos, EstadoPagoAPlazos, puedeCancelarPagoAPlazos, textoEstadoPagoAPlazos, textoNoDisponible } from 'src/app/models/pago-a-plazos.model';
 import { PagoAPlazosService } from 'src/app/services/pago-a-plazos.service';
-import { OpcionesModosPedido, TEXTO_SERVIR_PENDIENTE_AL_HABER_STOCK, casillaServirPendienteVisible, facturacionVisible, servirPendienteParaGuardar } from 'src/app/models/opciones-modos.model';
+import { OpcionesModosPedido, TEXTO_SERVIR_PENDIENTE_AL_HABER_STOCK, casillaServirPendienteVisible, facturacionVisible, servirPendienteParaGuardar, todasLasPendientesSonDeTienda } from 'src/app/models/opciones-modos.model';
 import { leerFechaEntregaLejana } from 'src/app/models/fecha-entrega-lejana.model';
 import { AVISO_SIN_FECHA_ENTREGA, esFechaSinDeterminar, textoFechaEntrega } from 'src/app/utils/fechas';
+import { textoNotaEntrega } from 'src/app/models/nota-entrega.model';
 import { ValidarServirJuntoResponse } from 'src/app/models/ganavisiones.model';
 import { conAvisoTodoJunto, lineasQueImpidenSalirDeTodoJunto, textoNoSeHanQuitado, textoOfrecerQuitarLineas, textoSeQuedaEnTodoJunto } from 'src/app/models/servir-junto.model';
 import { SolicitudCambioModoService } from 'src/app/services/solicitud-cambio-modo.service';
@@ -60,7 +65,7 @@ import { EnvioWhatsAppService } from 'src/app/services/envio-whatsapp.service';
     styleUrls: ['./pedido-venta.component.scss'],
     standalone: false
 })
-export class PedidoVentaComponent  {
+export class PedidoVentaComponent implements OnDestroy {
 
   public hoy: Date = new Date();
   private iva: string;
@@ -107,7 +112,10 @@ export class PedidoVentaComponent  {
       private envioWhatsApp: EnvioWhatsAppService,
       private pagoAPlazosService: PagoAPlazosService,
       private campanaSoloEnStock: CampanaSoloEnStockService,
-      private dondeEstaService: DondeEstaLoQueFaltaService) {
+      private dondeEstaService: DondeEstaLoQueFaltaService,
+      private versionPedido: VersionPedidoService,
+      private platform: Platform,
+      private events: Events) {
       this.nav = nav;
       this.servicio = servicio;
       this.alertCtrl = alertCtrl;
@@ -119,6 +127,14 @@ export class PedidoVentaComponent  {
               this.cargarPedido(params.empresa || '1', params.numero);
           }
       });
+      // NestoApp#296: al volver la app a primer plano, ¿sigue siendo el pedido que se abrió?
+      this.alVolverAPrimerPlano = this.platform.resume?.subscribe(() => this.comprobarVersion());
+  }
+
+  private alVolverAPrimerPlano: Subscription | undefined;
+
+  ngOnDestroy(): void {
+      this.alVolverAPrimerPlano?.unsubscribe();
   }
 
   /**
@@ -152,6 +168,7 @@ export class PedidoVentaComponent  {
       this.cerrarDondeEstaLoQueFalta(); // NestoApp#289
       this.fotoAlCargar = fotoDelPedido(this.pedido); // NestoApp#285
       this.usuarioQueLoCambio = null;
+      this.recordarVersionCargada(empresa, numero); // NestoApp#296
       if (conMisCambios) {
           this.ponerMisCambiosEncima(conMisCambios);
       }
@@ -381,10 +398,31 @@ export class PedidoVentaComponent  {
   /** El 5 no se elige nunca: solo entra en la lista para que el selector enseñe su nombre mientras está retenido. */
   get listaModosServicioSelector(): ModoServicioItem[] {
       // NestoApp#287: el 6 solo si la API lo ofrece (hay algo pendiente con lo que juntarse) o si el pedido ya lo tiene.
-      const ofrecidos = listaModosServicioOfrecidos(this.opcionesModos?.Servicio?.Modos, this.modoServicioPedido);
+      // NestoApp#295: la consulta va sin líneas y la API no sabe que el pedido es solo de tienda; con ellas no lo ofrecería.
+      const soloTienda = todasLasPendientesSonDeTienda(this.pedido?.Lineas) && !esJuntoConLoPendiente(this.modoServicioPedido);
+      const ofrecidos = listaModosServicioOfrecidos(this.opcionesModos?.Servicio?.Modos, this.modoServicioPedido)
+          .filter(m => !(soloTienda && esJuntoConLoPendiente(m.codigo)));
       return this.estaRetenido
           ? [...ofrecidos, { codigo: MODOS_SERVICIO.RETENIDO, nombre: NOMBRE_MODO_RETENIDO, descripcion: 'Retenido hasta nuevo aviso: no sale en el picking.' }]
           : ofrecidos;
+  }
+
+  /**
+   * NestoApp#295: los modos que la API marca como no permitidos salen deshabilitados (antes lo corregía el 400 al
+   * guardar). El que ya tiene el pedido nunca; «Retenido» no se elige. Sin respuesta de la API, todos.
+   */
+  public esModoServicioElegible(codigo: number): boolean {
+      if (esRetenido(codigo)) {
+          return false;
+      }
+      return codigo === this.modoServicioPedido || esModoPermitido(this.opcionesModos?.Servicio?.Modos, codigo);
+  }
+
+  /** NestoApp#295: por qué no se pueden elegir (el motivo lo redacta la API). */
+  get modosServicioNoPermitidos(): { Nombre: string, Motivo: string | null }[] {
+      return this.listaModosServicioSelector
+          .filter(m => !esRetenido(m.codigo) && !this.esModoServicioElegible(m.codigo))
+          .map(m => ({ Nombre: m.nombre, Motivo: (this.opcionesModos?.Servicio?.Modos || []).find(x => x.Modo === m.codigo)?.Motivo || null }));
   }
 
   /** NestoApp#287: con el 6 elegido, con qué se va a juntar («Saldrá junto con la nota de entrega 929701.»). */
@@ -492,6 +530,7 @@ export class PedidoVentaComponent  {
       const numero = this.pedido.numero;
       if (await this.pagoAPlazosService.ofrecer(empresa, numero, this.disponibilidadPlazos)) {
           this.cargarPagoAPlazos(empresa, numero);
+          this.ponerVersionAlDiaTrasAccionPropia();
       }
   }
 
@@ -503,6 +542,7 @@ export class PedidoVentaComponent  {
       const numero = this.pedido.numero;
       if (await this.pagoAPlazosService.preguntarCancelar(empresa, numero, this.nombreProveedorPlazos)) {
           this.cargarPagoAPlazos(empresa, numero);
+          this.ponerVersionAlDiaTrasAccionPropia();
       }
   }
 
@@ -597,6 +637,11 @@ export class PedidoVentaComponent  {
   }
 
   /** Alguna línea pendiente con la fecha «sin determinar»: hay que ponerla cuando se sepa. */
+  /** NestoApp#298: «Nota de entrega» / «Nota de recogida» / «Nota de cobro» (según `tipoNotaEntrega` de la API); '' en un pedido normal. */
+  get textoNota(): string {
+    return textoNotaEntrega(this.pedido);
+  }
+
   get sinFechaEntrega(): boolean {
       return (this.pedido?.Lineas || []).some(l => (l.estado === -1 || l.estado === 1) && esFechaSinDeterminar(l.fechaEntrega));
   }
@@ -975,7 +1020,19 @@ export class PedidoVentaComponent  {
       if (!mensaje) {
           return false;
       }
-      this.usuarioQueLoCambio = usuarioQueCambioElPedido(error);
+      // Nesto 6bd62ed3: al propio usuario no se le nombra como «otro» en las preguntas.
+      this.usuarioQueLoCambio = otroQueLoCambio(usuarioQueCambioElPedido(error), this.usuario?.nombre);
+      // NestoApp#296: si el contenido es el mismo (misma huella), lo que ha cambiado es el picking: se dice eso y no «X lo ha modificado».
+      const delError = versionDelError(error);
+      const texto = soloHaCambiadoElPicking(delError, this.pedidoEnPantalla())
+          ? (textoPedidoCambiado(delError, this.pedidoEnPantalla()) || mensaje)
+          : mensaje;
+      await this.ofrecerRecargar(texto);
+      return true;
+  }
+
+  /** El diálogo «Pedido modificado»: recargar conservando los cambios, sin ellos, o «Ahora no». */
+  private async ofrecerRecargar(mensaje: string): Promise<void> {
       const eleccion = await this.elegir(TITULO_PEDIDO_MODIFICADO, `${mensaje}\n\n${TEXTO_PUEDE_RECARGAR_CONSERVANDO}`,
           [TEXTO_RECARGAR_CONSERVANDO, TEXTO_RECARGAR_SIN_CAMBIOS], 'Ahora no');
       if (eleccion === TEXTO_RECARGAR_CONSERVANDO) {
@@ -985,7 +1042,102 @@ export class PedidoVentaComponent  {
               this.cargarPedido(this.pedido.empresa, this.pedido.numero);
           }
       }
-      return true;
+  }
+
+  // ---- NestoApp#296: avisar ANTES de guardar de que el pedido ya no es el que se abrió (sin SignalR) ----
+
+  /** El aviso que se enseña en la banda («Aida ha modificado este pedido a las 15:14…»); null si el pedido está al día. */
+  public avisoPedidoCambiado: string | null = null;
+  /** La huella del contenido de la versión que se cargó (la da GET …/Version, no el pedido). */
+  private huellaContenidoCargada: string | null = null;
+  private pickingsCargados: number[] = [];
+
+  private pedidoEnPantalla(): PedidoEnPantalla {
+      return {
+          Version: this.pedido?.Version,
+          HuellaContenido: this.huellaContenidoCargada,
+          Pickings: this.pickingsCargados,
+          UltimaModificacion: this.pedido?.UltimaModificacion,
+          usuario: this.usuario?.nombre
+      };
+  }
+
+  /** Al cargar: se guarda la huella de la versión cargada. Si ya no es la misma versión, el aviso sale desde el principio. */
+  private recordarVersionCargada(empresa: string, numero: number): void {
+      this.avisoPedidoCambiado = null;
+      this.huellaContenidoCargada = null;
+      this.pickingsCargados = pickingsDelPedido(this.pedido?.Lineas);
+      const version = this.pedido?.Version;
+      if (!version || !(numero > 0)) {
+          return;
+      }
+      this.versionPedido.leer(empresa, numero).subscribe(actual => {
+          if (!actual || !this.pedido || this.pedido.Version !== version) {
+              return;
+          }
+          if (actual.Version === version) {
+              this.huellaContenidoCargada = actual.HuellaContenido || null;
+          } else {
+              this.avisoPedidoCambiado = textoPedidoCambiado(actual, this.pedidoEnPantalla());
+          }
+      });
+  }
+
+  /**
+   * Pregunta la versión a la API (sin leer el pedido) y, si ha cambiado, pone el aviso. Se llama al volver la app a
+   * primer plano y al pulsar «Guardar». No bloquea: si la API no contesta, el 409 al guardar sigue protegiendo.
+   */
+  public comprobarVersion(): void {
+      const version = this.pedido?.Version;
+      if (!version || !(this.pedido.numero > 0)) {
+          return;
+      }
+      this.versionPedido.leer(this.pedido.empresa, this.pedido.numero).subscribe((actual: VersionPedido | null) => {
+          if (!actual || !this.pedido || this.pedido.Version !== version) {
+              return;
+          }
+          const aviso = textoPedidoCambiado(actual, this.pedidoEnPantalla());
+          if (aviso) {
+              // Nesto 6bd62ed3: solo se nombra a quien lo cambió DESPUÉS de cargarlo (y nunca al propio usuario); si no, «Otra persona».
+              this.usuarioQueLoCambio = autorDelCambio(actual, this.pedidoEnPantalla());
+          }
+          this.avisoPedidoCambiado = aviso;
+      });
+  }
+
+  /**
+   * Tras una acción PROPIA que escribe en el servidor sin recargar el pedido (pago a plazos, etiqueta de recogida): si la
+   * versión ha cambiado pero el contenido y los pickings son los mismos, se da por buena sin avisar; si no, el aviso de siempre.
+   * Evita el «ha cambiado desde que usted lo abrió» por algo que acaba de hacer el propio vendedor.
+   */
+  public ponerVersionAlDiaTrasAccionPropia(): void {
+      const version = this.pedido?.Version;
+      if (!version || !(this.pedido.numero > 0) || this.avisoPedidoCambiado || !this.huellaContenidoCargada) {
+          return;
+      }
+      this.versionPedido.leer(this.pedido.empresa, this.pedido.numero).subscribe((actual: VersionPedido | null) => {
+          if (!actual || !this.pedido || this.pedido.Version !== version) {
+              return;
+          }
+          if (sePuedeAdoptarLaVersion(actual, this.pedidoEnPantalla())) {
+              this.pedido.Version = actual.Version;
+              this.pedido.UltimaModificacion = fechaMasReciente(this.pedido.UltimaModificacion, actual.Fecha);
+              return;
+          }
+          const aviso = textoPedidoCambiado(actual, this.pedidoEnPantalla());
+          if (aviso) {
+              this.usuarioQueLoCambio = autorDelCambio(actual, this.pedidoEnPantalla());
+          }
+          this.avisoPedidoCambiado = aviso;
+      });
+  }
+
+  /** La banda y «Guardar» con el aviso puesto: ofrece recargar (conservando los cambios o sin ellos). */
+  public async recargarPorAviso(): Promise<void> {
+      if (!this.avisoPedidoCambiado) {
+          return;
+      }
+      await this.ofrecerRecargar(this.avisoPedidoCambiado);
   }
 
   // ---- NestoApp#285 (ampliación) / Nesto#642: «Recargar conservando mis cambios» ----
@@ -1282,7 +1434,21 @@ export class PedidoVentaComponent  {
       this.pedido.iva = this.pedido.iva ? undefined : this.iva;
   }
 
+  /** NestoApp#304: la línea de portes es de solo lectura (decisión de Carlos, 30/11/26; caso 932043). */
+  public esLineaDePortes(linea: LineaVenta): boolean {
+      return esLineaDePortes(linea);
+  }
+
+  private async avisarPortesSoloLectura(): Promise<void> {
+      const toast = await this.toastCtrl.create({ message: TEXTO_PORTES_SOLO_LECTURA, duration: 4000, position: 'bottom' });
+      await toast.present();
+  }
+
   public abrirLinea(linea: LineaVenta) {
+      if (esLineaDePortes(linea)) {
+          this.avisarPortesSoloLectura();
+          return;
+      }
       this.firebaseAnalytics.logEvent("pedido_venta_abrir_linea", {linea: linea, cliente: this.pedido.cliente, contacto: this.pedido.contacto});
       this.nav.navigateForward('linea-venta', { queryParams: {linea: linea, cliente: this.pedido.cliente, contacto: this.pedido.contacto}});
   }
@@ -1297,6 +1463,10 @@ export class PedidoVentaComponent  {
   }
 
   public async borrarLinea(linea: LineaVenta) {
+      if (esLineaDePortes(linea)) {
+          await this.avisarPortesSoloLectura();
+          return;
+      }
       const confirm = await this.alertCtrl.create({
           header: 'Confirmar',
           message: '¿Desea borrar la línea?',
@@ -1321,6 +1491,12 @@ export class PedidoVentaComponent  {
   }
 
   public async modificarPedido(): Promise<void> {
+      // NestoApp#296: si ya se sabe que otro lo ha cambiado, primero recargar; si no, se pregunta la versión mientras confirma.
+      if (this.avisoPedidoCambiado) {
+          await this.recargarPorAviso();
+          return;
+      }
+      this.comprobarVersion();
       this.confirmarFechaLejana = false; // NestoApp#252: cada guardado nuevo vuelve a preguntar
       this.olvidarEleccionesDelGuardado(); // NestoApp#293 / #287: y las elecciones son de cada guardado
       const confirm = await this.alertCtrl.create({
@@ -1329,7 +1505,14 @@ export class PedidoVentaComponent  {
           buttons: [
               {
                   text: 'Sí',
-                  handler: () => { this.guardarPreguntando(); }
+                  handler: () => {
+                      // NestoApp#296: la versión ha cambiado mientras confirmaba: no se manda un PUT que va a dar 409.
+                      if (this.avisoPedidoCambiado) {
+                          this.recargarPorAviso();
+                          return;
+                      }
+                      this.guardarPreguntando();
+                  }
               },
               {
                   text: 'No',
@@ -1478,8 +1661,10 @@ export class PedidoVentaComponent  {
                       this.firebaseAnalytics.logEvent("pedido_venta_pasar_a_presupuesto", { pedido: this.pedido.numero });
                       await loading.present();
 
+                      const estadosAntes = new Map<LineaVenta, number>();
                       this.pedido.Lineas.forEach(l => {
                           if (l.picking == 0 && (l.estado == -1 || l.estado == 1)) {
+                              estadosAntes.set(l, l.estado);
                               l.estado = -3;
                           }
                       });
@@ -1499,6 +1684,14 @@ export class PedidoVentaComponent  {
                           },
                           async error => {
                               await loading.dismiss();
+                              // NestoApp#296: otro lo ha guardado entre medias. Se deja el pedido como estaba (sin el paso a
+                              // presupuesto) y se ofrece recargar conservando los cambios, como al guardar.
+                              if (leerPedidoCambiado(error)) {
+                                  estadosAntes.forEach((estado, linea) => linea.estado = estado);
+                                  this.pedido.EsPresupuesto = false;
+                                  await this.tratarPedidoCambiado(error);
+                                  return;
+                              }
                               // Recargar para descartar los cambios locales que no se guardaron.
                               this.cargarPedido(this.pedido.empresa, this.pedido.numero);
                               const mensaje = this.errorHandler.extractErrorMessage(error);
@@ -1519,6 +1712,54 @@ export class PedidoVentaComponent  {
       });
 
       await confirm.present();
+  }
+
+  // ---- NestoApp#305 (sugerencia 1283): borrar el pedido ----
+
+  /** Las reglas son de la API (no deja con picking, albarán, factura, envío en curso o cobros): aquí solo se ofrece. */
+  get puedeBorrarPedido(): boolean {
+      return !!this.pedido && this.pedido.numero > 0;
+  }
+
+  public async borrarPedido(): Promise<void> {
+      if (!this.puedeBorrarPedido) {
+          return;
+      }
+      const que = this.pedido.EsPresupuesto ? 'el presupuesto' : (this.pedido.notaEntrega ? 'la nota de entrega' : 'el pedido');
+      const confirmado = await this.confirmar('Borrar pedido',
+          `¿Borrar ${que} ${this.pedido.numero} del cliente ${(this.pedido.cliente || '').trim()}? No se puede deshacer.`, 'Borrar');
+      if (confirmado) {
+          await this.enviarBorrado(false);
+      }
+  }
+
+  public async enviarBorrado(anularInscripciones: boolean): Promise<void> {
+      const empresa = this.pedido.empresa, numero = this.pedido.numero;
+      const loading: any = await this.loadingCtrl.create({ message: 'Borrando el pedido...' });
+      await loading.present();
+      try {
+          await firstValueFrom(this.servicio.borrarPedido(empresa, numero, anularInscripciones), { defaultValue: null });
+      } catch (error) {
+          await loading.dismiss();
+          // El pedido tiene inscripciones a eventos: la API pide confirmación expresa para anularlas con él.
+          const conInscripciones = anularInscripciones ? null : leerBorradoConInscripciones(error);
+          if (conInscripciones) {
+              if (await this.confirmar('Borrar pedido', conInscripciones, 'Borrar y anular')) {
+                  await this.enviarBorrado(true);
+              }
+              return;
+          }
+          // El motivo y qué hacer antes vienen redactados por la API: tal cual.
+          await this.avisar('No se ha podido borrar el pedido', this.errorHandler.extractErrorMessage(error));
+          return;
+      }
+      await loading.dismiss();
+      this.firebaseAnalytics.logEvent('pedido_venta_borrar', { pedido: numero });
+      // La lista de pedidos lo quita al oír el evento (sin volver a pedirla).
+      this.events.publish('pedidoBorrado', { empresa: (empresa || '').trim(), numero: +numero });
+      const toast = await this.toastCtrl.create({ message: `Pedido ${numero} borrado`, duration: 3000, position: 'bottom' });
+      await toast.present();
+      this.nav.pop();
   }
 
   public cadenaFecha(cadena: string): Date {
@@ -1597,6 +1838,7 @@ export class PedidoVentaComponent  {
                   // Recargar desde el backend refresca listaEnlacesSeguimiento y
                   // recalcula recogerProducto/envioRecogidaExistente.
                   this.cargarSeguimientos(this.pedido.empresa, this.pedido.numero);
+                  this.ponerVersionAlDiaTrasAccionPropia();
                   resolve();
               },
               async error => {

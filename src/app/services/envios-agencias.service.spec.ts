@@ -22,6 +22,8 @@ describe('EnviosAgenciasService (#267)', () => {
     service.leerDevueltos('1').subscribe(r => resultado = r);
     const req = httpMock.expectOne(r => r.url === Configuracion.API_URL + '/EnviosAgencias/Devueltos');
     expect(req.request.params.get('empresa')).toBe('1');
+    // #308: siempre solo los que vuelven
+    expect(req.request.params.get('soloVuelven')).toBe('true');
     req.flush([{ Numero: 123, Decision: 'SinDecidir' }]);
     expect(resultado.length).toBe(1);
   });
@@ -30,6 +32,7 @@ describe('EnviosAgenciasService (#267)', () => {
     service.leerDevueltos('1', 929498).subscribe();
     const req = httpMock.expectOne(r => r.url === Configuracion.API_URL + '/EnviosAgencias/Devueltos');
     expect(req.request.params.get('pedido')).toBe('929498');
+    expect(req.request.params.get('soloVuelven')).toBe('true');
     req.flush([]);
 
     service.leerDevueltos('1', null).subscribe();

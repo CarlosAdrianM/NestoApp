@@ -1,0 +1,10 @@
+/* NestoApp#306: solicitudes pendientes de autorización. No son pedidos: borde discontinuo y fondo tenue para que no se confundan */
+.pendientes-autorizacion {
+    padding-top: 0;
+    padding-bottom: 0;
+}
+
+.pendiente-autorizacion {
+    --background: var(--ion-color-step-50, #f7f7f7);
+    border-left: 4px dashed var(--ion-color-warning);
+}

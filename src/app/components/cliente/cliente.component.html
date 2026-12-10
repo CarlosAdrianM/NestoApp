@@ -119,6 +119,23 @@
                       <ion-select-option *ngFor="let origen of origenes" [value]="origen.Codigo">{{ origen.Descripcion }}</ion-select-option>
                   </ion-select>
               </ion-item>
+              <!-- NestoApp#300 (NestoAPI#876): cambio de forma fiscal: el número que tenía antes y qué se copia de su ficha -->
+              <ng-container *ngIf="pideClienteAnterior">
+                  <ion-item>
+                      <ion-input label="Cliente anterior (número)" label-placement="floating" type="text" inputmode="numeric" maxlength="10"
+                          [(ngModel)]="clienteAnterior" name="clienteAnterior" globoAncla="cliente.ClienteAnterior"></ion-input>
+                  </ion-item>
+                  <ion-item lines="none">
+                      <ion-label class="ion-text-wrap" color="medium" style="font-size: 0.85em;">
+                          El número de cliente que tenía antes de cambiar de forma fiscal (obligatorio). Al crear el cliente se copia de su ficha lo que deje marcado; nunca el NIF, el nombre ni la cuenta bancaria.
+                      </ion-label>
+                  </ion-item>
+                  <ion-item *ngFor="let bloque of bloquesCambioFiscal">
+                      <ion-label class="ion-text-wrap">{{ bloque.nombre }}<p>{{ bloque.descripcion }}</p></ion-label>
+                      <ion-checkbox slot="end" [attr.aria-label]="'Copiar: ' + bloque.nombre" name="copiar{{ bloque.bloque }}"
+                          [checked]="bloque.marcado" (ionChange)="bloque.marcado = $event.detail.checked"></ion-checkbox>
+                  </ion-item>
+              </ng-container>
               <!-- Issue #162: días que el centro abre (el picking no sirve los días cerrados) -->
               <ion-list-header>
                   <ion-label>Días que abre el centro</ion-label>
@@ -158,6 +175,7 @@
                   <p *ngIf="!(cliente && cliente.telefono && cliente.telefono !== 'undefined' && cliente.telefono.trim()!=='')" style="color:red;" (click)="slideActual = DATOS_GENERALES"><ion-icon name="call" color="danger"></ion-icon> SIN TELÉFONO</p>
                   <p *ngIf="hayDireccionEntrega && direccionEntrega.direccion" (click)="slideActual = DATOS_GENERALES"><ion-icon name="cube-outline"></ion-icon> Entrega: {{ direccionEntrega.direccion }}<span *ngIf="direccion2EntregaResumen">, {{ direccion2EntregaResumen }}</span> · {{ direccionEntrega.codigoPostal }} {{ direccionEntrega.poblacion }}</p>
                   <p *ngIf="textoOrigen" (click)="slideActual = DATOS_GENERALES"><ion-icon name="megaphone-outline"></ion-icon> Origen: {{ textoOrigen }}</p>
+                  <p *ngIf="pideClienteAnterior" (click)="slideActual = DATOS_GENERALES"><ion-icon name="swap-horizontal-outline"></ion-icon> Cliente anterior: {{ clienteAnterior }}<span *ngIf="nombreClienteAnterior"> · {{ nombreClienteAnterior }}</span>. {{ textoBloquesACopiar }}</p>
                   <p *ngIf="cliente && cliente.nif">CIF/NIF: {{cliente.nif}}</p>
               </ion-card-content>
           </ion-card>

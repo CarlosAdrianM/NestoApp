@@ -123,6 +123,40 @@ describe('EnvioDevueltoComponent (#267)', () => {
     expect(servicio.leerDevueltos).toHaveBeenCalledTimes(2);
   });
 
+  it('#308: un incidentado sin devolución solicitada sigue en reparto: no se ofrece decidir ni se llama a la API', async () => {
+    servicio.leerDevueltos.and.returnValue(of([envio({ Estado: 3 })]));
+    params.next({ envio: '123' });
+
+    expect(componente.sigueEnReparto).toBeTrue();
+    expect(componente.textoSigueEnReparto).toContain('Logística decidirá si vuelve');
+    await componente.reenviar();
+    await componente.abonar();
+    expect(servicio.reenviar).not.toHaveBeenCalled();
+    expect(servicio.abonar).not.toHaveBeenCalled();
+    expect(alertas.length).toBe(0);
+  });
+
+  it('#308: un incidentado con la devolución solicitada (Vuelve) o cuya caja ha vuelto sí se decide', () => {
+    servicio.leerDevueltos.and.returnValue(of([envio({ Estado: 3, Vuelve: true })]));
+    params.next({ envio: '123' });
+    expect(componente.sigueEnReparto).toBeFalse();
+
+    servicio.leerDevueltos.and.returnValue(of([envio({ Estado: 3, HaVuelto: true })]));
+    params.next({ envio: '123' });
+    expect(componente.sigueEnReparto).toBeFalse();
+  });
+
+  it('#308: el 409 DEVOLUCION_NO_SOLICITADA enseña el mensaje de la API y dice que sigue en reparto', async () => {
+    params.next({ envio: '123' });
+    servicio.reenviar.and.returnValue(throwError(() => ({ status: 409, error: { Message: 'x', Codigo: 'DEVOLUCION_NO_SOLICITADA' }, message: 'Este envío (123) sigue en reparto con incidencia: Logística aún no ha solicitado su devolución a origen.' })));
+
+    await componente.reenviar();
+    await esperar();
+
+    expect(alertas[0].header).toBe('Este envío sigue en reparto');
+    expect(alertas[0].message).toContain('Logística aún no ha solicitado');
+  });
+
   it('con una API anterior (404) lo dice', () => {
     servicio.leerDevueltos.and.returnValue(throwError(() => ({ status: 404 })));
     params.next({ envio: '123' });

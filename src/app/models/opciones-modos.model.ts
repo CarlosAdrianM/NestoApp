@@ -54,3 +54,21 @@ export function servirPendienteParaGuardar(opciones: OpcionesModosPedido | null 
   }
   return !!valor;
 }
+
+// ---- NestoApp#295: el modo 6 no se ofrece en un pedido solo de tienda ----
+
+/** Los almacenes de tienda (Alcobendas y Reina): lo que sale de ellos no se junta con lo pendiente del cliente. */
+export const ALMACENES_DE_TIENDA = ['ALC', 'REI'];
+
+/**
+ * true si el pedido tiene líneas pendientes (o en curso) y TODAS son de tienda. La consulta de modos del detalle va
+ * sin líneas (para no calcular stock), así que la API no puede saberlo: con las líneas delante no ofrecería el 6
+ * (`ReglaJuntoConPendiente` con `TipoAlmacen.Tienda`). Sin líneas pendientes o sin almacén, false (manda la API).
+ */
+export function todasLasPendientesSonDeTienda(lineas: any[] | null | undefined): boolean {
+  const pendientes = (lineas || []).filter(l => l && (l.estado === -1 || l.estado === 1) && (l.tipoLinea === 1 || l.tipoLinea == null));
+  if (pendientes.length === 0) {
+    return false;
+  }
+  return pendientes.every(l => ALMACENES_DE_TIENDA.includes((l.almacen || '').toString().trim().toUpperCase()));
+}

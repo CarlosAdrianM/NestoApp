@@ -1,7 +1,7 @@
 import {
   Evento, eventosInscribibles, seGeneraEnlace, textoPlazas, esLineaCurso, esLineaFormacion, vaEnPedidoAparte, sinLineasCurso, textoPedidosCreados,
   textoModalidadCurso, textoFormatoEvento, textoPlazasLibres, modalidadesConImporte, nombreModalidadEvento, textoPreguntaCorreoCursos,
-  eventosProximos, textoAforo, inscripcionesVisibles, textoAsistentesExtra, modalidadesInscripcion
+  eventosProximos, textoAforo, inscripcionesVisibles, textoAsistentesExtra, modalidadesInscripcion, sePuedenPedirDatosTransferencia
 } from './eventos.model';
 
 /** NestoApp#217 (NestoAPI#611): eventos a los que se puede inscribir a un cliente. */
@@ -170,5 +170,25 @@ describe('Eventos en la app (#268, #217)', () => {
     expect(modalidadesInscripcion(evento({ Gratuito: true, Modalidades: ['Gratuita'] })).map(m => `${m.Modalidad}:${m.Importe}`)).toEqual(['Gratuita:0']);
     expect(modalidadesInscripcion(evento({ Modalidades: [] }))).toEqual([]);
     expect(modalidadesInscripcion(null)).toEqual([]);
+  });
+});
+
+/** NestoApp#301 (NestoAPI#887): «Copiar datos de transferencia». */
+describe('Datos de transferencia de una inscripción (#301)', () => {
+  const inscripcion = (cambios: any = {}): any => ({ Id: 9, Estado: 'Reservada', EstadoTexto: 'Reservada', Modalidad: 'Reembolsable', ...cambios });
+
+  it('solo en una reserva pendiente de pago', () => {
+    expect(sePuedenPedirDatosTransferencia(inscripcion())).toBeTrue();
+    expect(sePuedenPedirDatosTransferencia(inscripcion({ Estado: 'Pagada', EstadoTexto: 'Pagada' }))).toBeFalse();
+    expect(sePuedenPedirDatosTransferencia(inscripcion({ Estado: 'Caducada' }))).toBeFalse();
+    expect(sePuedenPedirDatosTransferencia(inscripcion({ Modalidad: 'Gratuita' }))).toBeFalse();
+    expect(sePuedenPedirDatosTransferencia(inscripcion({ Id: 0 }))).toBeFalse();
+    expect(sePuedenPedirDatosTransferencia(null)).toBeFalse();
+  });
+
+  it('en la lista de inscritos, no en las de clientes de otro; sin dato de «mis clientes», sí', () => {
+    expect(sePuedenPedirDatosTransferencia(inscripcion({ EsDeMisClientes: true }))).toBeTrue();
+    expect(sePuedenPedirDatosTransferencia(inscripcion({ EsDeMisClientes: null }))).toBeTrue();
+    expect(sePuedenPedirDatosTransferencia(inscripcion({ EsDeMisClientes: false }))).toBeFalse();
   });
 });

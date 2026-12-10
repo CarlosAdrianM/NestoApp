@@ -96,6 +96,18 @@ export class PedidoVentaService {
     return this.http.put(this._baseUrl, JSON.stringify(pedidoAEnviar, sinCamposSoloLectura), { headers: headers });
   }
 
+  /**
+   * NestoApp#305 (sugerencia 1283): borra el pedido. La API comprueba antes que no haya mercancía ni dinero en marcha
+   * (409 PEDIDO_NO_SE_PUEDE_BORRAR con el motivo y qué hacer). `anularInscripcionesEventos` solo tras confirmarlo.
+   */
+  public borrarPedido(empresa: string, numero: number, anularInscripcionesEventos: boolean = false): Observable<any> {
+    let params = new HttpParams().set('empresa', (empresa || '1').trim()).set('numero', numero.toString());
+    if (anularInscripcionesEventos) {
+      params = params.set('anularInscripcionesEventos', 'true');
+    }
+    return this.http.delete(this._baseUrl, { params });
+  }
+
   // ---- NestoApp#254 / NestoAPI#698: retener un pedido «hasta nuevo aviso» ----
 
   /** 200 con la retención; 400 en texto plano (ya retenido, sin motivo, fecha no posterior a hoy, nada pendiente). */

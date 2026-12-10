@@ -1,7 +1,7 @@
 import { ChangeDetectorRef, Component, ViewChild, ElementRef, OnInit, AfterViewInit, OnDestroy } from '@angular/core';
 import { ActivatedRoute, RouterStateSnapshot } from '@angular/router';
 import { FirebaseAnalytics } from 'src/app/services/firebase-analytics.service';
-import { ActionSheetController, AlertController, LoadingController, ModalController, NavController } from '@ionic/angular';
+import { ActionSheetController, AlertController, LoadingController, ModalController, NavController, ToastController } from '@ionic/angular';
 import { firstValueFrom, Observable } from 'rxjs';
 import { Usuario } from 'src/app/models/Usuario';
 import { Events } from 'src/app/services/events.service';
@@ -11,7 +11,9 @@ import { PedidoVentaComponent } from '../pedido-venta/pedido-venta.component';
 import { PedidoVentaService } from '../pedido-venta/pedido-venta.service';
 import { SelectorClientesComponent } from '../selector-clientes/selector-clientes.component';
 import { SelectorPlantillaVentaComponent } from '../selector-plantilla-venta/selector-plantilla-venta.component';
-import { PlantillaVentaService } from './plantilla-venta.service';
+import { MENSAJE_SIN_PEDIDO_QUE_ENVIAR, PlantillaVentaService } from './plantilla-venta.service';
+import { DescuentosGrabadosLinea, LineaAlCargar, camposGrabadosParaGuardar, descuentoAMostrar, fotoDeLinea, leerDescuentosGrabados } from 'src/app/models/descuentos-grabados-plantilla.model';
+import { RegaloPrimerPedido, hayRegaloPrimerPedido, textoRegaloAnadido } from 'src/app/models/regalo-primer-pedido.model';
 import { SelectorFormasPagoComponent } from '../selector-formas-pago/selector-formas-pago.component';
 import { ErrorHandlerService } from 'src/app/services/error-handler.service';
 import { ApiErrorCode, ProcessedApiError } from 'src/app/models/api-error.model';
@@ -26,7 +28,7 @@ import { SugerenciaProducto } from 'src/app/models/sugerencias-productos.model';
 import { DatosSugerenciasProductos, EstadoSugerenciasProductos } from './sugerencias-productos/estado-sugerencias-productos';
 import { SugerenciasProductosComponent } from './sugerencias-productos/sugerencias-productos.component';
 import { CuponCliente, cuponesUsables, esLineaCupon } from 'src/app/models/cupon.model';
-import { textoAvisosEnlacePago } from 'src/app/models/pago-tpv.model';
+import { textoAvisosEnlacePago, pedidoRelacionadoDelEnlace } from 'src/app/models/pago-tpv.model';
 import { muestrasPorEncimaDeAlgete, saleDeAlgetePorRuta, textoMuestrasAlgete } from 'src/app/models/muestras-ruta.model';
 import { conAvisoTodoJunto, lineasQueImpidenSalirDeTodoJunto, textoNoSeHanQuitado, textoOfrecerQuitarLineas, textoSeQuedaEnTodoJunto } from 'src/app/models/servir-junto.model';
 import { SolicitudCambioModoService } from 'src/app/services/solicitud-cambio-modo.service';
@@ -94,7 +96,8 @@ export class PlantillaVentaComponent implements IDeactivatableComponent, OnInit,
     private keyboard: Keyboard,
     private eventosService: EventosService,
     private pagoAPlazos: PagoAPlazosService,
-    private autorizacionesPedido: AutorizacionesPedidoService
+    private autorizacionesPedido: AutorizacionesPedidoService,
+    private toastCtrl: ToastController
     ) {
       this.sugerenciasProductos = new EstadoSugerenciasProductos(servicioSugerenciasProductos, () => this.datosSugerenciasProductos());
       this.almacen = this.usuario.almacen;
@@ -202,7 +205,12 @@ export class PlantillaVentaComponent implements IDeactivatableComponent, OnInit,
   /** NestoApp#191: el modo del pedido en edición tal como está en la BD. */
   private modoServicioGuardadoEdicion: number | null = null;
   // Meta por producto para reconstruir el PUT: ids de línea de LinPedidoVta y flags de picking.
-  private edicionMetaLineas = new Map<string, { idLineaPago: number; idLineaOferta: number | null; pagoTienePicking: boolean; ofertaTienePicking: boolean }>();
+  // NestoApp#302: además, lo grabado en la línea (precio y descuentos de línea y de producto) y lo que la plantilla
+  // enseñaba al cargarla, para que una línea sin tocar viaje con sus descuentos tal cual.
+  private edicionMetaLineas = new Map<string, {
+    idLineaPago: number; idLineaOferta: number | null; pagoTienePicking: boolean; ofertaTienePicking: boolean;
+    grabado?: DescuentosGrabadosLinea | null; alCargar?: LineaAlCargar | null;
+  }>();
   private edicionMetaRegalos = new Map<string, { idLinea: number; tienePicking: boolean }>();
   // NestoAPI#303: líneas en albarán/factura que no se cargan (solo para avisar al usuario).
   public lineasEnAlbaranOFactura = 0;
@@ -1306,7 +1314,63 @@ export class PlantillaVentaComponent implements IDeactivatableComponent, OnInit,
       }
   }
 
+  // ---- NestoApp#309 / NestoAPI#912: regalo de bienvenida en el primer pedido de cada cliente ----
+
+  /** El cliente («empresa/cliente») por el que ya se ha preguntado en este pedido: se pregunta UNA vez. */
+  private regaloPrimerPedidoPreguntado: string | null = null;
+  /** La propuesta que se ha añadido a la plantilla (null si no hay). */
+  public regaloPrimerPedido: RegaloPrimerPedido | null = null;
+
+  /**
+   * Con la plantilla del cliente ya cargada, y solo en un pedido NUEVO, pregunta a la API si le toca el regalo de
+   * bienvenida y, si viene, añade la línea (1 unidad al 100 %) con su motivo. Una vez por cliente y pedido: si el
+   * vendedor la quita, no vuelve. 204, 404 o cualquier error: no se propone nada y no se enseña ningún error.
+   */
+  public async proponerRegaloPrimerPedido(): Promise<void> {
+      const cliente = this.clienteSeleccionado;
+      if (!cliente || this.pedidoEnEdicionNumero != null) {
+          return;
+      }
+      const empresa = (cliente.empresa ?? '').toString().trim();
+      const numero = (cliente.cliente ?? '').toString().trim();
+      if (!empresa || !numero) {
+          return;
+      }
+      const clave = empresa + '/' + numero;
+      if (this.regaloPrimerPedidoPreguntado === clave) {
+          return;
+      }
+      this.regaloPrimerPedidoPreguntado = clave;
+      let regalo: RegaloPrimerPedido | null = null;
+      try {
+          regalo = await firstValueFrom(this.servicio.regaloPrimerPedido(empresa, numero, (cliente.contacto ?? '').toString().trim(), this.almacen));
+      } catch {
+          return;
+      }
+      // Mientras contestaba, el vendedor puede haber cambiado de cliente o haber abierto un pedido para modificar.
+      if (!hayRegaloPrimerPedido(regalo) || this.clienteSeleccionado !== cliente || this.pedidoEnEdicionNumero != null) {
+          return;
+      }
+      try {
+          if (!this._selectorPlantillaVenta?.anadirRegaloBienvenida(regalo)) {
+              return;
+          }
+          this.regaloPrimerPedido = regalo;
+          if (this.productosResumen) {
+              this.productosResumen = this._selectorPlantillaVenta.cargarResumen();
+          }
+          this.firebaseAnalytics.logEvent('plantilla_venta_regalo_primer_pedido', { producto: regalo.Producto });
+          const toast = await this.toastCtrl.create({ message: textoRegaloAnadido(regalo), duration: 6000, position: 'bottom', color: 'success' });
+          await toast.present();
+      } catch (error) {
+          console.error('Error añadiendo el regalo de bienvenida:', error);
+      }
+  }
+
   private cargarProductosPlantilla(cliente: any): void {
+      // NestoApp#309: otro cliente (o el mismo de nuevo): la línea del regalo se va con la plantilla y se vuelve a preguntar.
+      this.regaloPrimerPedidoPreguntado = null;
+      this.regaloPrimerPedido = null;
       this.clienteSeleccionado = cliente;
       if (!cliente.cifNif) {
           return;
@@ -2034,6 +2098,12 @@ export class PlantillaVentaComponent implements IDeactivatableComponent, OnInit,
           if (this.pedidoEnEdicionNumero != null) {
               nuevaLinea.id = metaLinea ? metaLinea.idLineaPago : 0;
               if (metaLinea?.pagoTienePicking) { nuevaLinea.picking = 1; }
+              // NestoApp#302: una línea del pedido que no se ha tocado viaja con sus descuentos grabados (el de línea
+              // y el de producto: campañas, muestras). Si se ha tocado, va como cualquier línea de la plantilla.
+              const grabados = metaLinea?.idLineaPago ? camposGrabadosParaGuardar(linea, metaLinea.grabado, metaLinea.alCargar) : null;
+              if (grabados) {
+                  Object.assign(nuevaLinea, grabados);
+              }
           }
           pedido.Lineas.push(nuevaLinea);
 
@@ -2047,6 +2117,7 @@ export class PlantillaVentaComponent implements IDeactivatableComponent, OnInit,
                   lineaPedidoOferta.PrecioUnitario = +linea.precioOferta || 0;
                   lineaPedidoOferta.DescuentoLinea = +linea.descuentoOferta || 0;
                   lineaPedidoOferta.AplicarDescuento = false;
+                  delete lineaPedidoOferta.DescuentoProducto; // NestoApp#302: el efectivo es exactamente descuentoOferta
               } else {
                   lineaPedidoOferta.PrecioUnitario = 0;
               }
@@ -2202,9 +2273,45 @@ export class PlantillaVentaComponent implements IDeactivatableComponent, OnInit,
       return true;
   }
 
-  public async crearPedido(): Promise<void> {
-      let numeroPedido: string;
+  /**
+   * NestoApp#299: true desde que se pulsa «Crear pedido» hasta que la petición sale (o se abandona). Mientras, el botón
+   * está desactivado y una segunda pulsación no hace nada. Caso real (25/11/26): con la pregunta del Black Friday
+   * delante, dos pulsaciones abrían dos flujos; el primero creaba el pedido y vaciaba la plantilla y el segundo
+   * llamaba a crearPedido con null (TypeError «reading 'CreadoSinPasarValidacion'»).
+   */
+  public enviandoPedido = false;
 
+  /**
+   * NestoApp#299: el pedido que se va a enviar; si la plantilla ya está vacía (el pedido se acaba de enviar), lo dice
+   * y devuelve null en vez de mandar un null a la API.
+   */
+  private async pedidoParaEnviar(): Promise<any | null> {
+      const pedido = this.prepararPedido();
+      if (pedido) {
+          return pedido;
+      }
+      const alert = await this.alertCtrl.create({
+          header: 'Sin pedido que enviar',
+          message: MENSAJE_SIN_PEDIDO_QUE_ENVIAR,
+          buttons: ['Ok']
+      });
+      await alert.present();
+      return null;
+  }
+
+  public async crearPedido(): Promise<void> {
+      if (this.enviandoPedido) {
+          return;
+      }
+      this.enviandoPedido = true;
+      try {
+          await this.crearPedidoSinReentrada();
+      } finally {
+          this.enviandoPedido = false;
+      }
+  }
+
+  private async crearPedidoSinReentrada(): Promise<void> {
       // Issue #179: sin dirección de entrega no hay pedido que mandar; avisamos en vez de
       // enviar un DTO a medias (o reventar montándolo).
       if (!await this.hayDireccionParaElPedido()) {
@@ -2383,8 +2490,12 @@ export class PlantillaVentaComponent implements IDeactivatableComponent, OnInit,
         const loading: any = await this.loadingCtrl.create({
             message: 'Creando Pedido...',
         });
+        const pedido = await this.pedidoParaEnviar(); // NestoApp#299
+        if (!pedido) {
+            return;
+        }
         await loading.present();
-        this.servicio.crearPedido(this.prepararPedido()).subscribe(
+        this.servicio.crearPedido(pedido).subscribe(
             async data => {
                 this.firebaseAnalytics.logEvent("plantilla_venta_crear_pedido", {pedido: data.numero});
                 numeroPedido = data.numero;
@@ -2410,7 +2521,9 @@ export class PlantillaVentaComponent implements IDeactivatableComponent, OnInit,
                     Importe: importeEnlace,
                     Descripcion: descripcionPago,
                     Correo: correoCobro,
-                    Movil: movilCobro
+                    Movil: movilCobro,
+                    // NestoAPI#849: el enlace guarda su pedido, sin depender del concepto.
+                    PedidoRelacionado: pedidoRelacionadoDelEnlace(numeroPedido)
                   }).subscribe(
                       async d => {
                           this.firebaseAnalytics.logEvent("plantilla_venta_mandar_cobro_tarjeta", {pedido: data.numero});
@@ -2519,7 +2632,10 @@ export class PlantillaVentaComponent implements IDeactivatableComponent, OnInit,
   private async prepararYEjecutarAmpliacion(): Promise<void> {
         // Issue #121: avisar si la ampliación lleva fechas de entrega que no coinciden con
         // las del pedido existente, para que el usuario no mezcle fechas sin darse cuenta.
-        const ampliacion = this.prepararPedido();
+        const ampliacion = await this.pedidoParaEnviar(); // NestoApp#299
+        if (!ampliacion) {
+          return;
+        }
         try {
           const pedidoExistente: any = await firstValueFrom(
             this.pedidoVentaService.cargarPedido(this.clienteSeleccionado.empresa, this.pedidoPendienteSeleccionado)
@@ -2721,6 +2837,8 @@ export class PlantillaVentaComponent implements IDeactivatableComponent, OnInit,
   }
 
   public reinicializar(): void {
+      this.regaloPrimerPedidoPreguntado = null; // NestoApp#309
+      this.regaloPrimerPedido = null;
       this.campanaSoloEnStock = null; // NestoApp#293
       this.lineasAlCargarEdicion = [];
       this.clienteSeleccionado = null;
@@ -3091,7 +3209,7 @@ export class PlantillaVentaComponent implements IDeactivatableComponent, OnInit,
   public noSePuedeCrearPedido(): boolean {
     // Issue #179: lo llama el [disabled] del botón en cada ciclo de change detection, así que
     // tiene que aguantar la slide de pago sin dirección (si no, ELMAH se llena en bucle).
-    if (!this.direccionSeleccionada || !this.clienteSeleccionado) {
+    if (!this.direccionSeleccionada || !this.clienteSeleccionado || this.enviandoPedido) { // #299: ni mientras se envía
       return true;
     }
     return this.direccionSeleccionada.iva && ((!this.clienteSeleccionado.cifNif && !this.esPresupuesto) || !this.formaPago || !this.plazosPago);
@@ -3457,9 +3575,13 @@ export class PlantillaVentaComponent implements IDeactivatableComponent, OnInit,
     const loading = await this.loadingCtrl.create({
       message: 'Creando Pedido (sin validar)...',
     });
+    const pedido = await this.pedidoParaEnviar(); // NestoApp#299
+    if (!pedido) {
+      return;
+    }
     await loading.present();
 
-    this.servicio.crearPedido(this.prepararPedido(), true).subscribe(
+    this.servicio.crearPedido(pedido, true).subscribe(
       async data => {
         this.firebaseAnalytics.logEvent("plantilla_venta_crear_pedido_forzado", { pedido: data.numero });
         const alert = await this.alertCtrl.create({
@@ -3498,8 +3620,12 @@ export class PlantillaVentaComponent implements IDeactivatableComponent, OnInit,
       const loading: any = await this.loadingCtrl.create({
           message: yaForzado ? 'Modificando Pedido (sin validar)...' : 'Modificando Pedido...',
       });
+      const pedido = await this.pedidoParaEnviar(); // NestoApp#299
+      if (!pedido) {
+          return;
+      }
       await loading.present();
-      this.servicio.modificarPedido(this.prepararPedido(), yaForzado).subscribe(
+      this.servicio.modificarPedido(pedido, yaForzado).subscribe(
           async data => {
               this.firebaseAnalytics.logEvent(yaForzado ? 'plantilla_venta_modificar_pedido_forzado' : 'plantilla_venta_modificar_pedido', { pedido: this.pedidoEnEdicionNumero });
               await loading.dismiss();
@@ -3915,7 +4041,9 @@ export class PlantillaVentaComponent implements IDeactivatableComponent, OnInit,
             idLineaPago: l.IdLineaPago,
             idLineaOferta: l.IdLineaOferta,
             pagoTienePicking: l.PagoTienePicking,
-            ofertaTienePicking: l.OfertaTienePicking
+            ofertaTienePicking: l.OfertaTienePicking,
+            grabado: leerDescuentosGrabados(l), // NestoApp#302
+            alCargar: null
           });
         }
         this.edicionMetaRegalos.clear();
@@ -3975,7 +4103,8 @@ export class PlantillaVentaComponent implements IDeactivatableComponent, OnInit,
         cantidad: l.Cantidad,
         cantidadOferta: l.CantidadOferta,
         precio: l.Precio,
-        descuento: l.Descuento,
+        // NestoApp#302: el descuento real (línea y producto compuestos), que es con el que se pinta y se calcula.
+        descuento: descuentoAMostrar(l),
         aplicarDescuento: l.AplicarDescuento,
         iva: '',
         personalizarOferta: l.PersonalizarOferta || false,
@@ -4180,11 +4309,33 @@ export class PlantillaVentaComponent implements IDeactivatableComponent, OnInit,
     if (this.borradorEnRestauracion && !this.borradorRestauradoEnProductos) {
       this.borradorRestauradoEnProductos = true;
       this.aplicarLineasProductoBorrador();
+      this.fotografiarLineasEdicion(); // NestoApp#302
       this.aplicarLineasRegaloBorrador();
       this.aplicarConfiguracionBorrador();
       // Limpiar estado de restauración después de aplicar todo
       this.borradorEnRestauracion = null;
     }
+  }
+
+  /**
+   * NestoApp#302: recién cargado el pedido en edición, se guarda cómo ha quedado cada línea en la plantilla (precio,
+   * descuento que se enseña y «aplicar descuento») para saber al guardar si el vendedor la ha tocado.
+   */
+  private fotografiarLineasEdicion(): void {
+    if (this.pedidoEnEdicionNumero == null) {
+      return;
+    }
+    const lineas = this._selectorPlantillaVenta?.obtenerDatosIniciales() || [];
+    const mismo = (a: any, b: any) => (a ?? '').toString().trim() === (b ?? '').toString().trim();
+    this.edicionMetaLineas.forEach((meta, producto) => {
+      const linea = lineas.find(l => mismo(l.producto, producto));
+      meta.alCargar = linea && meta.grabado ? fotoDeLinea(linea) : null;
+      // Como Nesto («la cantidad no cuenta»): cambiar solo la cantidad de una línea del pedido no vuelve a pedir su
+      // precio ni su descuento (una muestra al 100 % o una campaña ya acabada los perderían). Lo lee el detalle de la línea.
+      if (linea && meta.alCargar) {
+        linea.descuentosDelPedido = true;
+      }
+    });
   }
 
   /**

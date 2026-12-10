@@ -5,7 +5,9 @@ import { NavController, AlertController, ToastController, NavParams } from '@ion
 import { Events } from 'src/app/services/events.service';
 import { SelectorPlantillaVentaDetalleService } from './selector-plantilla-venta-detalle.service';
 import { objetoDeQueryParam } from '../../utils/query-param';
-import { aplicarStockDelAlmacen, colorStock } from 'src/app/models/stock-almacen';
+import { aplicarStockDelAlmacen, colorStock, explicacionStock } from 'src/app/models/stock-almacen';
+
+import { ORIGEN_DESCUENTO_OUTLET, leerMotivoDescuento } from 'src/app/models/motivo-descuento.model';
 
 @Component({
     selector: 'selector-plantilla-venta-detalle',
@@ -93,6 +95,14 @@ export class SelectorPlantillaVentaDetalleComponent implements AfterViewInit {
   }
 
   public actualizarCantidad(producto: any): void {
+      // NestoApp#309 (como Nesto 1.10.76.0): la línea del regalo de bienvenida es una unidad al 100 % y no se
+      // recalcula: pedir el precio a la API le pisaría el descuento y dejaría de ser un regalo. Con 0 se quita.
+      if (producto?.esRegaloBienvenida) {
+          producto.cantidad = +producto.cantidad > 0 ? 1 : 0;
+          producto.cantidadOferta = 0;
+          this.seleccionarColorStock(producto);
+          return;
+      }
       if (producto.cantidadOferta > 0) {
           console.log("No aplicar descuento");
           producto.aplicarDescuento = false;
@@ -106,6 +116,15 @@ export class SelectorPlantillaVentaDetalleComponent implements AfterViewInit {
 
       this.servicio.actualizarPrecioProducto(producto, this.cliente).subscribe(
           data => {
+              // NestoApp#307: de dónde sale el descuento («Descuento por Outlet»…). Solo informa; con oferta no hay descuento.
+              const motivo = leerMotivoDescuento(data);
+              producto.motivoDescuento = motivo && data.aplicarDescuento ? motivo.texto : null;
+              producto.origenDescuento = motivo && data.aplicarDescuento ? motivo.origen : null;
+              // NestoApp#302: la línea viene de un pedido ya grabado: su precio y su descuento son los del pedido y no
+              // se recalculan al cambiar la cantidad (el vendedor sí puede cambiarlos a mano).
+              if (producto.descuentosDelPedido) {
+                  return;
+              }
               if (!this.producto.precioEstaModificado && producto.precio !== data.precio) {
                   console.log("Actualizamos precio");
                   producto.precio = data.precio;
@@ -145,6 +164,15 @@ export class SelectorPlantillaVentaDetalleComponent implements AfterViewInit {
 
   private seleccionarColorStock(producto: any): void {
       producto.colorStock = colorStock(producto);
+  }
+
+  /** NestoApp#307: el motivo solo se enseña mientras la línea lleva descuento. */
+  get motivoDescuento(): string {
+      return +this.producto?.descuento > 0 ? (this.producto.motivoDescuento || '') : '';
+  }
+
+  get descuentoEsDeOutlet(): boolean {
+      return this.producto?.origenDescuento === ORIGEN_DESCUENTO_OUTLET;
   }
 
   public actualizarDescuento(descuento: number): void {
@@ -203,6 +231,9 @@ export class SelectorPlantillaVentaDetalleComponent implements AfterViewInit {
   }
 
   public sePuedeHacerDescuento(producto: any): boolean {
+      if (producto?.esRegaloBienvenida) {
+          return false; // NestoApp#309: ni el precio ni el descuento del regalo se tocan
+      }
       return (producto.cantidadOferta === 0 || producto.cantidadOferta === "0") && producto.aplicarDescuento && producto.subGrupo.toLowerCase() !== 'otros aparatos';
   }
 
@@ -216,10 +247,16 @@ export class SelectorPlantillaVentaDetalleComponent implements AfterViewInit {
       } else {
           texto = 'Hay ' + producto.stock + ' unidades en stock, pero solo ' + producto.cantidadDisponible + ' están disponibles.'
       }
+      // Nesto 02/12/26: qué significa el color de la línea (verde, amarillo, azul, oscuro o rojo).
+      const explicacion = explicacionStock(producto);
+      if (explicacion) {
+          texto += '\n\n' + explicacion;
+      }
 
       const alert = await this.alertCtrl.create({
           header: 'Stock',
           message: texto,
+          cssClass: 'alerta-texto-con-saltos',
           buttons: ['OK']
       });
       await alert.present();

@@ -1,11 +1,12 @@
 import { Component } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { ModalController } from '@ionic/angular';
-import { Evento, InscripcionEvento, ModalidadEventoCurso, inscripcionesVisibles, modalidadesConImporte, ocupaPlaza, textoApuntados, plazasLibres, textoAforo, textoAsistentesExtra, textoFormatoEvento, textoModalidadCurso, textoPlazas } from 'src/app/models/eventos.model';
+import { Evento, InscripcionEvento, ModalidadEventoCurso, inscripcionesVisibles, modalidadesConImporte, sePuedenPedirDatosTransferencia, ocupaPlaza, textoApuntados, plazasLibres, textoAforo, textoAsistentesExtra, textoFormatoEvento, textoModalidadCurso, textoPlazas } from 'src/app/models/eventos.model';
 import { EventosService } from '../inscribir-evento/eventos.service';
 import { FirebaseAnalytics } from 'src/app/services/firebase-analytics.service';
 import { ModalElegirClienteComponent } from '../pedido-venta/modal-elegir-cliente.component';
 import { ModalInscribirEventoComponent } from '../inscribir-evento/modal-inscribir-evento.component';
+import { DatosTransferenciaInscripcionService } from 'src/app/services/datos-transferencia-inscripcion.service';
 
 /**
  * NestoApp#247 / NestoAPI#692: la ficha de solo lectura de un evento, que abre la push de anuncio
@@ -27,13 +28,15 @@ export class EventoComponent {
   public readonly textoAforo = textoAforo;
   public readonly asistentesExtra = textoAsistentesExtra;
   public readonly ocupaPlaza = ocupaPlaza;
+  /** NestoApp#301: solo en una reserva pendiente de pago (y no de un cliente ajeno). */
+  public readonly hayDatosTransferencia = sePuedenPedirDatosTransferencia;
   // NestoApp#268 (Nesto#619): los inscritos, con «Solo mis clientes» marcado para el vendedor.
   public inscripciones: InscripcionEvento[] = [];
   public cargandoInscripciones = false;
   public soloMisClientes = true;
 
   constructor(private route: ActivatedRoute, private servicio: EventosService, private firebaseAnalytics: FirebaseAnalytics,
-    private modalCtrl?: ModalController) {
+    private modalCtrl?: ModalController, private datosTransferencia?: DatosTransferenciaInscripcionService) {
     // Por queryParams y no por el snapshot: dos pushes seguidas de eventos distintos reutilizan la página.
     this.route.queryParams.subscribe(params => {
       const id = Number(params?.id);
@@ -118,6 +121,14 @@ export class EventoComponent {
     }
     const mios = this.inscripciones.filter(i => i.EsDeMisClientes === true && ocupaPlaza(i)).length;
     return `${texto} · ${mios} ${mios === 1 ? 'inscripción de mis clientes' : 'inscripciones de mis clientes'}`;
+  }
+
+  /** NestoApp#301: «Copiar datos de transferencia» de una reserva pendiente de pago. */
+  public async copiarDatosTransferencia(inscripcion: InscripcionEvento): Promise<void> {
+    if (!this.datosTransferencia || !sePuedenPedirDatosTransferencia(inscripcion)) {
+      return;
+    }
+    await this.datosTransferencia.ofrecer(inscripcion.Id);
   }
 
   /**

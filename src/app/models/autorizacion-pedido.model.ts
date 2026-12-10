@@ -12,6 +12,8 @@ export const ESTADO_DENEGADA: EstadoAutorizacionPedido = 'Denegada';
 export const ESTADO_ANULADA: EstadoAutorizacionPedido = 'Anulada';
 
 export const CODIGO_YA_SOLICITADA = 'YA_SOLICITADA';
+/** Incidencia 1556: 409 de Autorizar cuando la petición parece la misma que otra ya autorizada (con pedido). */
+export const CODIGO_POSIBLE_DUPLICADA = 'AUTORIZACION_POSIBLE_DUPLICADA';
 export const LONGITUD_MAXIMA_TEXTO_AUTORIZACION = 500;
 
 export interface ErrorAutorizacionPedido {
@@ -50,8 +52,26 @@ export interface AutorizacionPedido {
   FechaResolucion?: string | null;
   MotivoResolucion?: string | null;
   PedidoCreado?: number | null;
+  /** NestoApp#294 / NestoAPI#909: para QUIEN PREGUNTA. Pendiente, no es suya y la regla de la API le deja autorizarla o denegarla. */
+  PuedeAutorizar?: boolean | null;
+  /** NestoApp#294 / NestoAPI#909: es suya y sigue Pendiente. */
+  PuedeAnular?: boolean | null;
+  /**
+   * Incidencia 1556 (Nesto b6189998): solo en las Pendientes. La petición ya autorizada (con su pedido) del mismo cliente,
+   * contacto y solicitante de la que esta parece una repetición; null si no.
+   */
+  PosibleDuplicadaDe?: PosibleDuplicadaDe | null;
+  /** «Parece la misma petición que la de las 12:51, que ya se autorizó y es el pedido 931878. Si la autoriza, saldrá el pedido dos veces.» */
+  TextoPosibleDuplicada?: string | null;
   /** Solo en GET …/{id}: el pedido tal como se iba a guardar. */
   Pedido?: any;
+}
+
+export interface PosibleDuplicadaDe {
+  Id?: number | null;
+  FechaSolicitud?: string | null;
+  PedidoCreado?: number | null;
+  Importe?: number | null;
 }
 
 /** 200 de Autorizar, Denegar y DELETE. */
@@ -86,6 +106,10 @@ export const MENSAJE_MOTIVO_VACIO = 'Escriba el motivo por el que deniega la aut
 export const TITULO_AUTORIZAR = 'Autorizar y crear el pedido';
 export const TITULO_DENEGAR = 'Denegar la autorización';
 export const TITULO_ANULAR_AUTORIZACION = 'Anular mi solicitud';
+export const TITULO_POSIBLE_DUPLICADA = 'Posible petición duplicada';
+export const BOTON_NO_AUTORIZAR = 'No autorizar';
+export const BOTON_AUTORIZAR_DE_TODOS_MODOS = 'Autorizar de todos modos';
+const TEXTO_POSIBLE_DUPLICADA_GENERICO = 'Parece la misma petición que otra que ya se autorizó. Si la autoriza, saldrá el pedido dos veces.';
 
 export const AYUDA_AUTORIZADOR = 'Pedidos que no pasan la validación de ofertas y descuentos y cuyo autor pide autorización. Toque una para '
   + 'ver las líneas: las marcadas son las que no pasan. «Autorizar y crear el pedido» lo crea tal cual; «Denegar» pide el motivo, que le llega '
@@ -117,6 +141,34 @@ export function estaPendiente(solicitud: AutorizacionPedido | null | undefined):
   return limpio(solicitud?.Estado).toLowerCase() === ESTADO_PENDIENTE.toLowerCase();
 }
 
+/** Incidencia 1556: la solicitud sigue Pendiente y la API dice que parece la repetición de otra ya autorizada. */
+export function esPosibleDuplicada(solicitud: AutorizacionPedido | null | undefined): boolean {
+  return estaPendiente(solicitud) && (!!solicitud?.PosibleDuplicadaDe || !!limpio(solicitud?.TextoPosibleDuplicada));
+}
+
+/** El texto de la API; si solo llega el objeto, uno genérico. '' si no es posible duplicada. */
+export function textoPosibleDuplicada(solicitud: AutorizacionPedido | null | undefined): string {
+  if (!esPosibleDuplicada(solicitud)) {
+    return '';
+  }
+  return limpio(solicitud.TextoPosibleDuplicada) || TEXTO_POSIBLE_DUPLICADA_GENERICO;
+}
+
+/** El pedido que ya salió de la petición de la que esta parece repetición; null si no se sabe. */
+export function pedidoDeLaDuplicada(solicitud: AutorizacionPedido | null | undefined): number | null {
+  const pedido = Number(solicitud?.PosibleDuplicadaDe?.PedidoCreado);
+  return esPosibleDuplicada(solicitud) && pedido > 0 ? pedido : null;
+}
+
+/** «Duplicada: es el pedido 931878», lo que «Denegar» trae ya escrito; '' si no es posible duplicada. */
+export function motivoDenegarDuplicada(solicitud: AutorizacionPedido | null | undefined): string {
+  if (!esPosibleDuplicada(solicitud)) {
+    return '';
+  }
+  const pedido = pedidoDeLaDuplicada(solicitud);
+  return pedido ? `Duplicada: es el pedido ${pedido}` : 'Duplicada';
+}
+
 /** «15191/0 · Peluquería Prueba». */
 export function textoClienteAutorizacion(solicitud: AutorizacionPedido | null | undefined): string {
   let numero = limpio(solicitud?.Cliente);
@@ -143,6 +195,42 @@ export function sinDominio(usuario: string | null | undefined): string {
 export function esDelUsuario(solicitud: AutorizacionPedido | null | undefined, usuario: string | null | undefined): boolean {
   const suyo = sinDominio(solicitud?.Solicitante).toLowerCase();
   return !!suyo && suyo === sinDominio(usuario).toLowerCase();
+}
+
+/**
+ * NestoApp#294: «Autorizar» y «Denegar» los decide la API (`PuedeAutorizar`: Dirección, Almacén, Tiendas con sus líneas, el
+ * permiso de la denegación…). Si el campo no llega (API anterior), lo de antes: el parámetro de usuario.
+ */
+export function puedeAutorizarSolicitud(solicitud: AutorizacionPedido | null | undefined, porParametro: boolean): boolean {
+  if (!solicitud || !estaPendiente(solicitud)) {
+    return false;
+  }
+  return typeof solicitud.PuedeAutorizar === 'boolean' ? solicitud.PuedeAutorizar : !!porParametro;
+}
+
+/** NestoApp#294: «Anular mi solicitud» según `PuedeAnular`; sin el campo, quien la pidió (quien no autoriza solo ve las suyas). */
+export function puedeAnularSolicitud(solicitud: AutorizacionPedido | null | undefined, porParametro: boolean, esSuya: boolean): boolean {
+  if (!solicitud || !estaPendiente(solicitud)) {
+    return false;
+  }
+  return typeof solicitud.PuedeAnular === 'boolean' ? solicitud.PuedeAnular : (!porParametro || !!esSuya);
+}
+
+/** NestoApp#306: las Pendientes, de la más antigua a la más nueva (la que más lleva esperando, arriba). */
+export function solicitudesPendientes(solicitudes: AutorizacionPedido[] | null | undefined): AutorizacionPedido[] {
+  return (solicitudes || []).filter(s => !!s && estaPendiente(s))
+    .sort((a, b) => (a.FechaSolicitud || '').localeCompare(b.FechaSolicitud || ''));
+}
+
+/** NestoApp#306: «Lo pidió usted el 30/11/2026 10:15» / «Lo pidió Sancho el 30/11/2026 10:15», para la lista de pedidos. */
+export function textoQuienYCuando(solicitud: AutorizacionPedido | null | undefined, esSuya: boolean): string {
+  const quien = esSuya ? 'usted' : textoSolicitante(solicitud);
+  const cuando = fechaCorta(solicitud?.FechaSolicitud);
+  let texto = quien ? `Lo pidió ${quien}` : 'Pedido';
+  if (cuando) {
+    texto += ` el ${cuando}`;
+  }
+  return texto;
 }
 
 export function textoMotivos(solicitud: AutorizacionPedido | null | undefined): string {
@@ -258,6 +346,18 @@ function cuerpoError(error: any): any {
 export function esYaSolicitada(error: any): boolean {
   const cuerpo = cuerpoError(error);
   return estadoHttp(error) === 409 && limpio(cuerpo?.Codigo ?? cuerpo?.codigo).toUpperCase() === CODIGO_YA_SOLICITADA;
+}
+
+/** Incidencia 1556: 409 con Codigo = AUTORIZACION_POSIBLE_DUPLICADA. No se ha creado nada: hay que preguntar y reenviar confirmando. */
+export function esErrorPosibleDuplicada(error: any): boolean {
+  const cuerpo = cuerpoError(error);
+  return estadoHttp(error) === 409 && limpio(cuerpo?.Codigo ?? cuerpo?.codigo).toUpperCase() === CODIGO_POSIBLE_DUPLICADA;
+}
+
+/** El `Message` del 409 de posible duplicada (el mismo texto que `TextoPosibleDuplicada`); si no viene, el genérico. */
+export function textoErrorPosibleDuplicada(error: any): string {
+  const cuerpo = cuerpoError(error);
+  return limpio(cuerpo?.Message ?? cuerpo?.message) || TEXTO_POSIBLE_DUPLICADA_GENERICO;
 }
 
 /** 503 (sin la tabla) o 404 sin mensaje (API anterior): aún no está disponible. Si no, el `Message` de la API. */

@@ -27,7 +27,7 @@
         </div>
         <div class="campo-grupo">
           <ion-label class="campo-label" [color]="producto.colorStock">Oferta</ion-label>
-          <ion-input class="campo-input" type="number" min="0" disabled="{{!producto.aplicarDescuentoFicha}}" [(ngModel)]="producto.cantidadOferta" (change)="actualizarCantidad(producto)" (ionFocus)="seleccionarTexto($event)" (mouseup)="$event.preventDefault()"></ion-input>
+          <ion-input class="campo-input" type="number" min="0" disabled="{{!producto.aplicarDescuentoFicha || producto.esRegaloBienvenida}}" [(ngModel)]="producto.cantidadOferta" (change)="actualizarCantidad(producto)" (ionFocus)="seleccionarTexto($event)" (mouseup)="$event.preventDefault()"></ion-input>
         </div>
         <div class="campo-grupo">
           <ion-label class="campo-label" [color]="producto.colorStock">Precio</ion-label>
@@ -38,6 +38,10 @@
           <ion-input class="campo-input" disabled="{{!sePuedeHacerDescuento(producto)}}" [ngModel]="descuentoMostrar" (change)="actualizarDescuento($event.target.value)" (ionFocus)="seleccionarTexto($event)" (mouseup)="$event.preventDefault()"></ion-input>
         </div>
       </div>
+      <!-- NestoApp#307: de dónde sale el descuento, cuando la API lo dice -->
+      <p *ngIf="motivoDescuento" class="motivo-descuento">
+        <ion-badge [color]="descuentoEsDeOutlet ? 'warning' : 'medium'">{{ motivoDescuento }}</ion-badge>
+      </p>
 
       <!-- Issue #127: personalizar la unidad de oferta (p. ej. 2ª al 50%). -->
       <ion-item *ngIf="+producto.cantidadOferta > 0" lines="none" class="personalizar-oferta-item">

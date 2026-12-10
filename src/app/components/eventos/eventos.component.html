@@ -11,6 +11,11 @@
 </ion-header>
 
 <ion-content>
+  <!-- Sugerencia 1617: cada pestaña con su número -->
+  <ion-segment [value]="pestana" (ionChange)="cambiarPestana($event.detail.value)" globoAncla="eventos.Pestanas">
+    <ion-segment-button value="enCurso"><ion-label>En curso ({{ enCurso.length }})</ion-label></ion-segment-button>
+    <ion-segment-button value="pasados"><ion-label>Pasados ({{ pasados.length }})</ion-label></ion-segment-button>
+  </ion-segment>
   <ion-item *ngIf="cargando" lines="none">
     <ion-spinner slot="start" name="crescent"></ion-spinner>
     <ion-label>Cargando los eventos…</ion-label>
@@ -23,7 +28,7 @@
       <ion-label class="ion-text-wrap">
         <p>{{ evento.Fecha | date:'EEEE d MMMM' }}<span *ngIf="evento.HoraInicio"> · {{ evento.HoraInicio }}</span> · {{ textoFormato(evento) }}</p>
         <h2>{{ evento.Titulo }}</h2>
-        <p [class.completo]="completo(evento)">{{ textoAforo(evento) }}</p>
+        <p [class.completo]="completo(evento) && pestana === 'enCurso'">{{ textoAforo(evento) }}<span *ngIf="desactivado(evento)" class="desactivado"> · Desactivado</span></p>
       </ion-label>
     </ion-item>
   </ion-list>

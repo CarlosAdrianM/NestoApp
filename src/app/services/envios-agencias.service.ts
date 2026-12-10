@@ -12,9 +12,13 @@ import { DecisionReenvio, EnvioDevuelto, ReenviarEnvio } from '../models/envio-d
 export class EnviosAgenciasService {
   constructor(private http: HttpClient) { }
 
-  /** Los devueltos e incidentados de la empresa (últimos 60 días). Una API anterior da 404 y el llamante lo dice. */
+  /** Los devueltos y los incidentados que vuelven (últimos 60 días). Una API anterior da 404 y el llamante lo dice. */
   public leerDevueltos(empresa: string = Configuracion.EMPRESA_POR_DEFECTO, pedido?: number | null): Observable<EnvioDevuelto[]> {
-    let params = new HttpParams().set('empresa', (empresa || Configuracion.EMPRESA_POR_DEFECTO).toString().trim());
+    // NestoApp#308 (sugerencia 1552): siempre soloVuelven: los devueltos de verdad y los incidentados con la devolución a
+    // origen solicitada. Sin él, la app ofrecía decidir envíos que seguían en reparto.
+    let params = new HttpParams()
+      .set('empresa', (empresa || Configuracion.EMPRESA_POR_DEFECTO).toString().trim())
+      .set('soloVuelven', 'true');
     // NestoApp#290 (sugerencia 1356): con pedido, solo los de ese pedido.
     if (Number(pedido) > 0) {
       params = params.set('pedido', String(Number(pedido)));

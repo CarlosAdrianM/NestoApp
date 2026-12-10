@@ -872,4 +872,168 @@ describe('ClienteComponent', () => {
       expect(component.puedeQuitarDireccion2).toBeFalse();
     }));
   });
+  // NestoApp#300 (gemela de NestoAPI#876): alta por cambio de forma fiscal.
+  describe('cambio de forma fiscal (#300)', () => {
+    const alta = () => ({ direccionCalleNumero: 'CALLE MAYOR, 5', direccionVerificada: true, codigoPostal: '28013', tipoLugar: 'Casa', telefono: '915555555',
+      origen: 'CAMBIO-FISCAL', personasContacto: [] } as any);
+
+    it('el cliente anterior y las casillas solo se piden en un alta con ese origen', () => {
+      component.cliente = alta();
+      expect(component.pideClienteAnterior).toBeTrue();
+      expect(component.bloquesCambioFiscal.length).toBe(6);
+      expect(component.bloquesCambioFiscal.every(b => b.marcado)).toBeTrue();
+
+      component.cliente = { ...alta(), origen: 'META-HARMONIA-0926' };
+      expect(component.pideClienteAnterior).toBeFalse();
+      component.cliente = { ...alta(), esUnaModificacion: true };
+      expect(component.pideClienteAnterior).toBeFalse();
+    });
+
+    it('sin el cliente anterior no se pasa de «Datos generales»', fakeAsync(() => {
+      servicio.validarDatosGenerales = jasmine.createSpy('validarDatosGenerales').and.returnValue(of({}));
+      component.cliente = alta();
+      component.slideActual = component.DATOS_GENERALES;
+
+      component.goToDatosComisiones();
+      tick();
+
+      expect(alertCreado.header).toBe('Falta el cliente anterior');
+      expect(component.slideActual).toBe(component.DATOS_GENERALES);
+      expect(servicio.validarDatosGenerales).not.toHaveBeenCalled();
+    }));
+
+    it('tampoco se finaliza sin él', () => {
+      const crear = spyOn(component, 'crearCliente');
+      component.cliente = alta();
+      component.finalizar();
+      expect(crear).not.toHaveBeenCalled();
+    });
+
+    it('el alta manda ClienteAnterior y CopiarDelAnterior (todos = lista vacía)', fakeAsync(() => {
+      servicio.crearCliente = jasmine.createSpy('crearCliente').and.returnValue(of({ ...clienteCreado, ClienteAnterior: '37283', CopiadoDelAnterior: ['Contacto 0: IVA G21 → E52'] }));
+      servicio.leerPreviaCambioFiscal = jasmine.createSpy('leerPreviaCambioFiscal').and.returnValue(of({ PedidosPendientes: [] }));
+      component.cliente = alta();
+      component.clienteAnterior = ' 37283 ';
+
+      component.crearCliente();
+      tick();
+
+      const enviado = servicio.crearCliente.calls.mostRecent().args[0];
+      expect(enviado.clienteAnterior).toBe('37283');
+      expect(enviado.copiarDelAnterior).toEqual([]);
+      expect(servicio.leerPreviaCambioFiscal).toHaveBeenCalledWith('1', '37283', '12345');
+      // y la ficha queda limpia para el siguiente
+      expect(component.clienteAnterior).toBe('');
+    }));
+
+    it('solo viajan los bloques marcados; con ninguno, null', fakeAsync(() => {
+      servicio.crearCliente = jasmine.createSpy('crearCliente').and.returnValue(of(clienteCreado));
+      servicio.leerPreviaCambioFiscal = () => of({ PedidosPendientes: [] });
+      component.cliente = alta();
+      component.clienteAnterior = '37283';
+      component.bloquesCambioFiscal.forEach(b => b.marcado = b.bloque === 'Comercial' || b.bloque === 'Descuentos');
+
+      component.crearCliente();
+      tick();
+      expect(servicio.crearCliente.calls.mostRecent().args[0].copiarDelAnterior).toEqual(['Comercial', 'Descuentos']);
+
+      component.cliente = alta();
+      component.clienteAnterior = '37283';
+      component.bloquesCambioFiscal.forEach(b => b.marcado = false);
+      component.crearCliente();
+      tick();
+      expect(servicio.crearCliente.calls.mostRecent().args[0].copiarDelAnterior).toBeNull();
+    }));
+
+    it('con otro origen no viaja nada de esto', fakeAsync(() => {
+      servicio.crearCliente = jasmine.createSpy('crearCliente').and.returnValue(of(clienteCreado));
+      component.cliente = { ...alta(), origen: null };
+      component.clienteAnterior = '37283';
+
+      component.crearCliente();
+      tick();
+
+      const enviado = servicio.crearCliente.calls.mostRecent().args[0];
+      expect('clienteAnterior' in enviado).toBeFalse();
+      expect('copiarDelAnterior' in enviado).toBeFalse();
+    }));
+
+    it('tras el alta enseña lo copiado y los avisos y, si el anterior tiene pedidos pendientes, abre la pantalla para pasarlos', fakeAsync(() => {
+      const alertas: any[] = [];
+      const alertCtrl = TestBed.inject(AlertController) as any;
+      alertCtrl.create = (o: any) => { alertas.push(o); return Promise.resolve({ present: () => Promise.resolve(), onDidDismiss: () => Promise.resolve({}) }); };
+      const abrirModal = spyOn(component.modalCtrl, 'create').and.returnValue(Promise.resolve({ present: () => Promise.resolve(), onDidDismiss: () => Promise.resolve({}) }) as any);
+      const pendientes = [{ Pedido: 931001, Total: 121, SePuedePasar: true }];
+      servicio.crearCliente = () => of({ ...clienteCreado, ClienteAnterior: '37283', CopiadoDelAnterior: ['Contacto 0: IVA G21 → E52'], AvisoCopiaClienteAnterior: 'El nuevo no tiene CCC.' });
+      servicio.leerPreviaCambioFiscal = () => of({ PedidosPendientes: pendientes });
+      component.cliente = alta();
+      component.clienteAnterior = '37283';
+
+      component.crearCliente();
+      tick();
+
+      const aviso = alertas.find(a => a.header === 'Cambio de forma fiscal');
+      expect(aviso.message).toContain('• Contacto 0: IVA G21 → E52');
+      expect(aviso.message).toContain('El nuevo no tiene CCC.');
+      expect(abrirModal).toHaveBeenCalled();
+      expect(abrirModal.calls.mostRecent().args[0].componentProps).toEqual({ empresa: '1', clienteAnterior: '37283', clienteNuevo: '12345', pedidos: pendientes });
+    }));
+
+    it('sin pedidos pendientes no abre nada; y si la previa falla (403), lo dice con el mensaje de la API', fakeAsync(() => {
+      const abrirModal = spyOn(component.modalCtrl, 'create');
+      servicio.crearCliente = () => of({ ...clienteCreado, ClienteAnterior: '37283' });
+      servicio.leerPreviaCambioFiscal = () => of({ PedidosPendientes: [] });
+      component.cliente = alta();
+      component.clienteAnterior = '37283';
+      component.crearCliente();
+      tick();
+      expect(abrirModal).not.toHaveBeenCalled();
+
+      servicio.leerPreviaCambioFiscal = () => throwError(() => ({ status: 403, message: 'Solo el vendedor del cliente 37283.' }));
+      component.cliente = alta();
+      component.clienteAnterior = '37283';
+      component.crearCliente();
+      tick();
+      expect(alertCreado.header).toBe('Pedidos del cliente anterior');
+      expect(alertCreado.message).toContain('37283');
+      expect(abrirModal).not.toHaveBeenCalled();
+    }));
+  });
+});
+
+describe('ClienteComponent: alta con lo escrito en el buscador (sugerencia 1538)', () => {
+  const alta = (cliente: any = { personasContacto: [{}], esUnaModificacion: false }): any => {
+    const c: any = Object.create(ClienteComponent.prototype);
+    c.cliente = cliente;
+    return c;
+  };
+
+  it('rellena el teléfono, el nombre o el correo de la primera persona de contacto', () => {
+    const conTelefono = alta();
+    conTelefono.rellenarAltaConLoBuscado({ telefono: '631932693' });
+    expect(conTelefono.cliente.telefono).toBe('631932693');
+
+    const conNombre = alta();
+    conNombre.rellenarAltaConLoBuscado({ nombre: 'Centro Ana' });
+    expect(conNombre.cliente.nombre).toBe('Centro Ana');
+
+    const conCorreo = alta({ personasContacto: [], esUnaModificacion: false });
+    conCorreo.rellenarAltaConLoBuscado({ correo: 'ana@centro.es' });
+    expect(conCorreo.cliente.personasContacto[0].correoElectronico).toBe('ana@centro.es');
+  });
+
+  it('solo rellena campos vacíos y no toca una ficha que se está modificando', () => {
+    const conDatos = alta({ telefono: '600000000', personasContacto: [{ correoElectronico: 'ya@esta.es' }], esUnaModificacion: false });
+    conDatos.rellenarAltaConLoBuscado({ telefono: '631932693', correo: 'ana@centro.es' });
+    expect(conDatos.cliente.telefono).toBe('600000000');
+    expect(conDatos.cliente.personasContacto[0].correoElectronico).toBe('ya@esta.es');
+
+    const modificando = alta({ personasContacto: [{}], esUnaModificacion: true });
+    modificando.rellenarAltaConLoBuscado({ telefono: '631932693' });
+    expect(modificando.cliente.telefono).toBeUndefined();
+
+    const fichaExistente = alta();
+    fichaExistente.rellenarAltaConLoBuscado({ empresa: '1', cliente: '15191', contacto: '0', telefono: '631932693' });
+    expect(fichaExistente.cliente.telefono).toBeUndefined();
+  });
 });

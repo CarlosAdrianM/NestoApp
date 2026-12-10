@@ -93,3 +93,37 @@ export function pedidoNuevoDeLaAmpliacion(respuesta: any): number | null {
   const deLosDatos = Number(datos?.PedidoNuevo ?? datos?.pedidoNuevo);
   return deLosDatos > 0 ? deLosDatos : null;
 }
+
+// ---- NestoApp#304: la línea de portes es de la API, no del vendedor ----
+
+export const TEXTO_PORTES_SOLO_LECTURA = 'Los portes los pone y los quita la aplicación al guardar el pedido. No se pueden modificar ni borrar.';
+
+/**
+ * true si la línea es la de portes: una cuenta contable (tipo 2) del grupo 624 o, si ha perdido el código (caso 932043),
+ * con el texto «Portes». El vendedor no la puede abrir ni borrar.
+ */
+export function esLineaDePortes(linea: any): boolean {
+  if (!linea || Number(linea.tipoLinea) !== 2) {
+    return false;
+  }
+  const cuenta = (linea.Producto || '').toString().trim();
+  const texto = (linea.texto || '').toString().trim().toLowerCase();
+  return cuenta.startsWith('624') || (!cuenta && texto.startsWith('portes'));
+}
+
+// ---- NestoApp#305: borrar el pedido ----
+
+/**
+ * Si el DELETE pide confirmación porque el pedido justifica inscripciones gratuitas a eventos (NestoAPI#732:
+ * 409 PEDIDO_JUSTIFICA_INSCRIPCIONES_EVENTO), la pregunta de la API tal cual («…se anulará la inscripción y se avisará
+ * a la tienda del evento. ¿Quiere seguir?»). Se repite con `anularInscripcionesEventos=true` para seguir.
+ */
+export function leerBorradoConInscripciones(error: any): string | null {
+  const status = error?.statusCode ?? error?.status;
+  const apiError = error?.apiError?.error;
+  if (status !== 409 || apiError?.code !== ApiErrorCode.PEDIDO_JUSTIFICA_INSCRIPCIONES_EVENTO) {
+    return null;
+  }
+  const mensaje = (apiError?.message || error?.originalError?.error?.Message || '').toString().trim();
+  return mensaje || 'El pedido justifica inscripciones a eventos, que se anularán con él. ¿Quiere seguir?';
+}

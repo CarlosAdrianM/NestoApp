@@ -38,7 +38,7 @@ export interface CuponCliente {
    * (POST api/Cupones/{codigo}/Adelantar). Una API anterior no lo manda.
    */
   SePuedeAdelantar?: boolean;
-  /** NestoApp#291: se adelantó por excepción; quién y cuándo, si la API lo dice. */
+  /** NestoApp#291/#297 (NestoAPI#910): se adelantó por excepción; quién (usuario sin dominio) y cuándo (fecha y hora). Una API anterior no los manda. */
   Adelantado?: boolean;
   AdelantadoPor?: string | null;
   AdelantadoEl?: string | null;

@@ -26,6 +26,7 @@ import { SelectorFormasPagoComponent } from './components/selector-formas-pago/s
 import { SelectorPlazosPagoComponent } from './components/selector-plazos-pago/selector-plazos-pago.component';
 import { SelectorCCCComponent } from './components/selector-ccc/selector-ccc.component';
 import { ClientesMismoTelefonoComponent } from './components/cliente/clientes-mismo-telefono';
+import { ModalPasarPedidosCambioFiscalComponent } from './components/cliente/modal-pasar-pedidos-cambio-fiscal.component';
 import { QueEsDireccionComponent } from './components/cliente/direccion-alta/que-es-direccion.component';
 import { BloqueDireccionAltaComponent } from './components/cliente/direccion-alta/bloque-direccion-alta.component';
 import { SelectorAlmacenesComponent } from './components/selector-almacenes/selector-almacenes.component';
@@ -123,6 +124,7 @@ export function MSALInstanceFactory(): IPublicClientApplication {
         SelectorVendedoresComponent,
         ClienteComponent,
         ClientesMismoTelefonoComponent,
+        ModalPasarPedidosCambioFiscalComponent,
         QueEsDireccionComponent,
         BloqueDireccionAltaComponent,
         SelectorFormasPagoComponent,

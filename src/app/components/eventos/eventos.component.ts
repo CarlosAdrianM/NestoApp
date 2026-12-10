@@ -1,6 +1,6 @@
 import { Component } from '@angular/core';
 import { NavController } from '@ionic/angular';
-import { Evento, eventosProximos, plazasLibres, textoAforo, textoFormatoEvento } from 'src/app/models/eventos.model';
+import { Evento, eventosPasados, eventosProximos, plazasLibres, textoAforo, textoFormatoEvento } from 'src/app/models/eventos.model';
 import { EventosService } from '../inscribir-evento/eventos.service';
 import { FirebaseAnalytics } from 'src/app/services/firebase-analytics.service';
 
@@ -15,7 +15,12 @@ import { FirebaseAnalytics } from 'src/app/services/firebase-analytics.service';
   standalone: false
 })
 export class EventosComponent {
+  /** Los de la pestaña elegida. */
   public eventos: Evento[] = [];
+  /** Sugerencia 1617 (Nesto 09/12/26): «En curso» (de hoy en adelante, como siempre) y «Pasados». Se abre «En curso». */
+  public pestana: 'enCurso' | 'pasados' = 'enCurso';
+  public enCurso: Evento[] = [];
+  public pasados: Evento[] = [];
   public cargando = false;
   public mensaje = '';
   public readonly textoAforo = textoAforo;
@@ -29,21 +34,36 @@ export class EventosComponent {
   public cargar(): void {
     this.cargando = true;
     this.mensaje = '';
-    this.servicio.leerEventos('1').subscribe({
+    this.servicio.leerEventos('1', false).subscribe({
       next: eventos => {
-        this.eventos = eventosProximos(eventos);
+        this.enCurso = eventosProximos(eventos);
+        this.pasados = eventosPasados(eventos);
         this.cargando = false;
-        if (this.eventos.length === 0) {
-          this.mensaje = 'No hay eventos próximos.';
-        }
-        this.firebaseAnalytics.logEvent('eventos_abrir', { total: this.eventos.length });
+        this.pintarPestana();
+        this.firebaseAnalytics.logEvent('eventos_abrir', { total: this.enCurso.length });
       },
       error: () => {
         this.cargando = false;
+        this.enCurso = [];
+        this.pasados = [];
         this.eventos = [];
         this.mensaje = 'No se han podido cargar los eventos. Inténtelo otra vez en un rato.';
       }
     });
+  }
+
+  public cambiarPestana(pestana: string): void {
+    this.pestana = pestana === 'pasados' ? 'pasados' : 'enCurso';
+    this.pintarPestana();
+  }
+
+  private pintarPestana(): void {
+    this.eventos = this.pestana === 'pasados' ? this.pasados : this.enCurso;
+    this.mensaje = this.eventos.length > 0 ? '' : (this.pestana === 'pasados' ? 'No hay eventos pasados.' : 'No hay eventos próximos.');
+  }
+
+  public desactivado(evento: Evento): boolean {
+    return evento?.Activo === false;
   }
 
   public textoFormato(evento: Evento): string {

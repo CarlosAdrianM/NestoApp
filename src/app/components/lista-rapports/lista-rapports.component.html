@@ -130,10 +130,11 @@
         </ion-select>
       </ion-item>
       <selector-vendedores *ngIf="!usuario.vendedor && !vendedoresVisibles?.length" etiqueta="Vendedor" seleccionado="vendedorSeleccionado" (seleccionar)="seleccionarVendedor($event)"></selector-vendedores>
-      <!-- NestoApp#226: solo con campaña de cheques regalo en curso -->
-      <ion-segment *ngIf="resumenCheques" [value]="vistaContactar" (ionChange)="cambiarVistaContactar($event.detail.value)">
+      <!-- NestoApp#226: «Cheques regalo» solo con campaña en curso. Sugerencia 1539: «Cupones», siempre (carga al abrirla). -->
+      <ion-segment [value]="vistaContactar" (ionChange)="cambiarVistaContactar($event.detail.value)">
         <ion-segment-button value="clientes"><ion-label>Clientes</ion-label></ion-segment-button>
-        <ion-segment-button value="cheques"><ion-label>Cheques regalo</ion-label></ion-segment-button>
+        <ion-segment-button value="cheques" *ngIf="resumenCheques"><ion-label>Cheques regalo</ion-label></ion-segment-button>
+        <ion-segment-button value="cupones" globoAncla="lista-rapports.Cupones"><ion-label>Cupones</ion-label></ion-segment-button>
       </ion-segment>
     </div>
     <div *ngSwitchCase="'buscar'">
@@ -307,6 +308,72 @@
             <ion-icon slot="start" name="call-outline"></ion-icon>Llamar
           </ion-button>
           <ion-button size="small" fill="outline" color="success" *ngIf="enlaceWhatsApp(cheque.Telefono) as enlace" [href]="enlace" target="_blank" (click)="abrirRapportCheque(cheque, 'W')">
+            <ion-icon slot="start" name="logo-whatsapp"></ion-icon>WhatsApp
+          </ion-button>
+        </div>
+      </ion-label>
+    </ion-item>
+  </ion-list>
+</ng-container>
+
+<!-- Sugerencia 1539 (Nesto 01/12/26): cupones de evento sin gastar de los clientes del vendedor -->
+<ng-container *ngIf="segmentoRapports === 'contactar' && vistaContactar === 'cupones'">
+  <ion-card class="resumen-cheques" *ngIf="resumenCupones?.Vendedores?.length">
+    <ion-card-header>
+      <ion-card-subtitle>Cupones de eventos sin gastar</ion-card-subtitle>
+    </ion-card-header>
+    <ion-card-content>
+      <ion-grid class="tabla-cheques">
+        <ion-row class="cabecera">
+          <ion-col size="4"></ion-col>
+          <ion-col>Emit.</ion-col>
+          <ion-col>Usados</ion-col>
+          <ion-col>Pend.</ion-col>
+          <ion-col size="3">Importe pend.</ion-col>
+        </ion-row>
+        <ion-row *ngFor="let fila of resumenCupones.Vendedores" (click)="elegirVendedorResumen(fila)" [class.seleccionado]="esVendedorSeleccionado(fila)">
+          <ion-col size="4">{{fila.Nombre || fila.Vendedor}}</ion-col>
+          <ion-col>{{fila.Emitidos}}</ion-col>
+          <ion-col>{{fila.Usados}}</ion-col>
+          <ion-col><strong>{{fila.Pendientes}}</strong></ion-col>
+          <ion-col size="3">{{textoImportePendienteCupones(fila.ImportePendiente)}}</ion-col>
+        </ion-row>
+        <ion-row *ngIf="resumenCupones.Vendedores.length > 1 && resumenCupones.Total" class="total">
+          <ion-col size="4">Total</ion-col>
+          <ion-col>{{resumenCupones.Total.Emitidos}}</ion-col>
+          <ion-col>{{resumenCupones.Total.Usados}}</ion-col>
+          <ion-col>{{resumenCupones.Total.Pendientes}}</ion-col>
+          <ion-col size="3">{{textoImportePendienteCupones(resumenCupones.Total.ImportePendiente)}}</ion-col>
+        </ion-row>
+      </ion-grid>
+    </ion-card-content>
+  </ion-card>
+
+  <ion-item *ngIf="cargandoCupones" lines="none">
+    <ion-spinner name="crescent" slot="start"></ion-spinner>
+    <ion-label>Cargando cupones pendientes…</ion-label>
+  </ion-item>
+  <ion-item *ngIf="!cargandoCupones && mensajeCupones" lines="none">
+    <ion-label class="ion-text-wrap">{{mensajeCupones}}</ion-label>
+  </ion-item>
+
+  <ion-list *ngIf="!cargandoCupones">
+    <ion-item *ngFor="let cupon of cuponesPendientes" lines="full" [class.cupon-aun-no-vale]="cuponAunNoVale(cupon)">
+      <ion-label class="ion-text-wrap">
+        <p>
+          <ion-badge [color]="cuponAunNoVale(cupon) ? 'medium' : (cuponCaducaPronto(cupon) ? 'danger' : 'success')">{{textoVigenciaCupon(cupon)}}</ion-badge>
+          {{cupon.Cliente}}/{{cupon.Contacto}}
+        </p>
+        <h2>{{cupon.Nombre}}</h2>
+        <h3 *ngIf="cupon.PersonaContacto">{{cupon.PersonaContacto}}</h3>
+        <p>{{cupon.Direccion}}<span *ngIf="cupon.Poblacion"> · {{cupon.Poblacion}}</span></p>
+        <p>{{textoImporteCupon(cupon)}}<span *ngIf="cupon.Evento"> · {{cupon.Evento}}</span></p>
+        <p>{{textoUltimoContactoCheque(cupon)}}</p>
+        <div class="acciones-cheque">
+          <ion-button size="small" fill="outline" *ngIf="enlaceLlamada(cupon.Telefono) as enlace" [href]="enlace" (click)="abrirRapportCupon(cupon, 'T')">
+            <ion-icon slot="start" name="call-outline"></ion-icon>Llamar
+          </ion-button>
+          <ion-button size="small" fill="outline" color="success" *ngIf="enlaceWhatsApp(cupon.Telefono) as enlace" [href]="enlace" target="_blank" (click)="abrirRapportCupon(cupon, 'W')">
             <ion-icon slot="start" name="logo-whatsapp"></ion-icon>WhatsApp
           </ion-button>
         </div>

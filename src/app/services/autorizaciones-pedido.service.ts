@@ -38,8 +38,13 @@ export class AutorizacionesPedidoService {
   }
 
   /** Crea el pedido tal cual, a nombre de quien lo pidió. Si el alta falla, llega su error y sigue Pendiente. */
-  public autorizar(id: number, comentario?: string | null): Observable<ResolucionAutorizacionPedido> {
-    return this.http.post<ResolucionAutorizacionPedido>(`${this.url}/${id}/Autorizar`, { Comentario: (comentario || '').trim() || null });
+  public autorizar(id: number, comentario?: string | null, confirmarDuplicada?: boolean): Observable<ResolucionAutorizacionPedido> {
+    const cuerpo: any = { Comentario: (comentario || '').trim() || null };
+    if (confirmarDuplicada) {
+      // Incidencia 1556: solo tras preguntar. Sin él, una posible duplicada da 409 AUTORIZACION_POSIBLE_DUPLICADA y no crea nada.
+      cuerpo.ConfirmarDuplicada = true;
+    }
+    return this.http.post<ResolucionAutorizacionPedido>(`${this.url}/${id}/Autorizar`, cuerpo);
   }
 
   /** Motivo obligatorio (1..500). */

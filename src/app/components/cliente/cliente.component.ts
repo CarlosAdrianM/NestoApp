@@ -6,6 +6,11 @@ import { Events } from 'src/app/services/events.service';
 import { Configuracion } from '../configuracion/configuracion/configuracion.component';
 import { ClienteService } from './cliente.service';
 import { ClientesMismoTelefonoComponent } from './clientes-mismo-telefono';
+import { ModalPasarPedidosCambioFiscalComponent } from './modal-pasar-pedidos-cambio-fiscal.component';
+import {
+  BloqueCopiaAlta, bloquesCopiaAlta, copiarDelAnterior, esOrigenCambioFiscal, motivoFaltaClienteAnterior, numeroClienteAnterior,
+  textoTrasAltaCambioFiscal
+} from 'src/app/models/cambio-fiscal.model';
 import { DireccionesService, textoCalleNumero } from '../../services/direcciones.service';
 import { Geolocation } from '../../services/geolocation.service';
 import { ActivatedRoute } from '@angular/router';
@@ -79,6 +84,10 @@ export class ClienteComponent implements AfterViewInit {
           this.goToDatosGenerales();
       }
 
+      // Sugerencia 1538: el selector de clientes no encontró a nadie y abre el alta con lo escrito (teléfono,
+      // correo o nombre). Solo en un alta, y solo se rellenan campos vacíos.
+      this.rellenarAltaConLoBuscado(this.route.snapshot.queryParams);
+
       this.configurarBusquedaDireccion();
   }
 
@@ -151,6 +160,31 @@ export class ClienteComponent implements AfterViewInit {
       const dias = this.diasEnServirNormalizado().split('');
       dias[indice] = abierto ? '1' : '0';
       this.cliente.diasEnServir = dias.join('');
+  }
+
+  public rellenarAltaConLoBuscado(params: any): void {
+      if (!params || params.empresa || params.cliente || params.nif || !this.cliente || this.cliente.esUnaModificacion) {
+          return;
+      }
+      const texto = (valor: any) => (valor ?? '').toString().trim();
+      if (texto(params.telefono) && !texto(this.cliente.telefono)) {
+          this.cliente.telefono = texto(params.telefono);
+      }
+      if (texto(params.nombre) && !texto(this.cliente.nombre)) {
+          this.cliente.nombre = texto(params.nombre);
+      }
+      if (texto(params.correo)) {
+          if (!this.cliente.personasContacto) {
+              this.cliente.personasContacto = [];
+          }
+          if (this.cliente.personasContacto.length === 0) {
+              this.cliente.personasContacto.push({});
+          }
+          const persona: any = this.cliente.personasContacto[0];
+          if (!texto(persona.correoElectronico)) {
+              persona.correoElectronico = texto(params.correo);
+          }
+      }
   }
 
   annadirPersonaContacto() {
@@ -264,6 +298,92 @@ export class ClienteComponent implements AfterViewInit {
     return textoOrigenCliente(this.cliente?.origen, this.origenes);
   }
 
+  // ------------------------------------------------------------------ NestoApp#300 (NestoAPI#876): cambio de forma fiscal
+
+  /** El número que tenía antes y qué bloques de su ficha se copian (todos marcados). */
+  public clienteAnterior = '';
+  public bloquesCambioFiscal: BloqueCopiaAlta[] = bloquesCopiaAlta();
+  /** El nombre del cliente anterior, si se ha podido leer (solo para que el vendedor compruebe el número). */
+  public nombreClienteAnterior = '';
+  private clienteAnteriorLeido = '';
+
+  /** Alta (no modificación) con el origen «Cambio de forma fiscal»: se pide el cliente anterior. */
+  get pideClienteAnterior(): boolean {
+    return this.esAlta && esOrigenCambioFiscal(this.cliente?.origen);
+  }
+
+  /** «Se copia: Estado y vendedores, Tipo de IVA…» para el resumen; '' si no se copia nada. */
+  get textoBloquesACopiar(): string {
+    const marcados = this.bloquesCambioFiscal.filter(b => b.marcado);
+    if (marcados.length === 0) {
+      return 'No se copia nada de su ficha.';
+    }
+    return marcados.length === this.bloquesCambioFiscal.length
+      ? 'Se copian todas sus condiciones.'
+      : 'Se copia: ' + marcados.map(b => b.nombre.toLowerCase()).join('; ') + '.';
+  }
+
+  /** Lee el nombre del cliente anterior para enseñarlo en el resumen. Si no se puede, no estorba: la API lo valida en el alta. */
+  private leerNombreClienteAnterior(): void {
+    const numero = numeroClienteAnterior(this.clienteAnterior);
+    if (!numero || numero === this.clienteAnteriorLeido) {
+      return;
+    }
+    this.clienteAnteriorLeido = numero;
+    this.nombreClienteAnterior = '';
+    this.servicio.leerClienteCrear(Configuracion.EMPRESA_POR_DEFECTO, numero, '0').subscribe({
+      next: data => {
+        if (numeroClienteAnterior(this.clienteAnterior) === numero) {
+          this.nombreClienteAnterior = (data?.nombre || '').toString().trim();
+        }
+      },
+      error: () => { }
+    });
+  }
+
+  private reiniciarCambioFiscal(): void {
+    this.clienteAnterior = '';
+    this.nombreClienteAnterior = '';
+    this.clienteAnteriorLeido = '';
+    this.bloquesCambioFiscal = bloquesCopiaAlta();
+  }
+
+  /**
+   * Tras el alta por cambio de forma fiscal: lo copiado y los avisos de la API y, si el cliente anterior tiene pedidos
+   * pendientes, la pantalla para pasarlos al nuevo (ensayo primero).
+   */
+  private async trasAltaCambioFiscal(creado: any, anterior: string, pidioCopiar: boolean): Promise<void> {
+    const texto = textoTrasAltaCambioFiscal(creado, pidioCopiar);
+    if (texto) {
+      const alerta = await this.alertCtrl.create({ header: 'Cambio de forma fiscal', message: texto, cssClass: 'alerta-preformateada', buttons: ['Ok'] });
+      await alerta.present();
+      await alerta.onDidDismiss();
+    }
+    const empresa = (creado?.Empresa || Configuracion.EMPRESA_POR_DEFECTO).toString().trim();
+    const nuevo = (creado?.['Nº_Cliente'] ?? '').toString().trim();
+    if (!anterior || !nuevo) {
+      return;
+    }
+    let previa: any;
+    try {
+      previa = await firstValueFrom(this.servicio.leerPreviaCambioFiscal(empresa, anterior, nuevo));
+    } catch (error) {
+      await this.avisar('Pedidos del cliente anterior',
+        `No se ha podido mirar si el cliente ${anterior} tiene pedidos pendientes que pasar al nuevo:\n` + this.errorHandler.extractErrorMessage(error));
+      return;
+    }
+    const pendientes = previa?.PedidosPendientes || [];
+    if (pendientes.length === 0) {
+      return;
+    }
+    const modal = await this.modalCtrl.create({
+      component: ModalPasarPedidosCambioFiscalComponent,
+      componentProps: { empresa, clienteAnterior: anterior, clienteNuevo: nuevo, pedidos: pendientes }
+    });
+    await modal.present();
+    await modal.onDidDismiss();
+  }
+
   private motivoDelError(error: any): string {
       return this.errorHandler.extractErrorDetail(error);
   }
@@ -298,6 +418,15 @@ export class ClienteComponent implements AfterViewInit {
           if (motivo) {
               await this.avisar('Faltan datos de la dirección', motivo);
               return;
+          }
+          // NestoApp#300: con «Cambio de forma fiscal» el cliente anterior es obligatorio.
+          const faltaAnterior = this.pideClienteAnterior ? motivoFaltaClienteAnterior(this.cliente.origen, this.clienteAnterior) : null;
+          if (faltaAnterior) {
+              await this.avisar('Falta el cliente anterior', faltaAnterior);
+              return;
+          }
+          if (this.pideClienteAnterior) {
+              this.leerNombreClienteAnterior();
           }
       }
       const direccionYaPuesta = this.cliente.direccion && !this.cliente.direccionCalleNumero;
@@ -550,6 +679,12 @@ export class ClienteComponent implements AfterViewInit {
           this.avisar('Faltan datos de la dirección', motivo);
           return;
       }
+      // NestoApp#300: backstop del cliente anterior (la API daría un 400 al final del alta).
+      const faltaAnterior = this.pideClienteAnterior ? motivoFaltaClienteAnterior(this.cliente.origen, this.clienteAnterior) : null;
+      if (faltaAnterior) {
+          this.avisar('Falta el cliente anterior', faltaAnterior);
+          return;
+      }
       if (this.cliente.formaPago == "EFC") {
           this.cliente.iban = "";
       }
@@ -569,6 +704,14 @@ export class ClienteComponent implements AfterViewInit {
       const esContactoNuevo: boolean = !!this.cliente.esContacto && !this.cliente.esUnaModificacion;
       // NestoApp#286 / #288: «¿Qué es?», el número propio y, si se ha marcado, la dirección de entrega.
       const alta = clienteParaCrear(this.cliente, this.hayDireccionEntrega ? this.direccionEntrega : null);
+      // NestoApp#300 (NestoAPI#876): el cliente anterior y los bloques de su ficha que se copian (solo con ese origen).
+      const esCambioFiscal = this.pideClienteAnterior;
+      const anterior = esCambioFiscal ? numeroClienteAnterior(this.clienteAnterior) : '';
+      const bloquesACopiar = esCambioFiscal ? copiarDelAnterior(this.bloquesCambioFiscal) : null;
+      if (esCambioFiscal) {
+          alta.clienteAnterior = anterior;
+          alta.copiarDelAnterior = bloquesACopiar;
+      }
       this.servicio.crearCliente(alta).subscribe(
           async data => {
               this.firebaseAnalytics.logEvent("crear_cliente", {cliente: data.Nº_Cliente, contacto: data.Contacto, "screen_name": "Cliente"});
@@ -582,6 +725,10 @@ export class ClienteComponent implements AfterViewInit {
               if (esContactoNuevo) {
                   await this.preguntarCopiarDatosDelPrincipal(data.Empresa, data.Nº_Cliente, data.Contacto);
               }
+              if (esCambioFiscal) {
+                  await this.trasAltaCambioFiscal(data, anterior, bloquesACopiar !== null);
+              }
+              this.reiniciarCambioFiscal();
               this.cliente = {
                   formaPago: "EFC",
                   plazosPago: "CONTADO",

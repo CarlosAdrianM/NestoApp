@@ -5,7 +5,7 @@ import { firstValueFrom } from 'rxjs';
 import { EnviosAgenciasService } from 'src/app/services/envios-agencias.service';
 import { ErrorHandlerService } from 'src/app/services/error-handler.service';
 import { FirebaseAnalytics } from 'src/app/services/firebase-analytics.service';
-import { DecisionReenvio, EnvioDevuelto, ReenviarEnvio, estaDecidido, textoDecisionEnvio, textoEstadoEnvioDevuelto, textoResultadoDecision } from 'src/app/models/envio-devuelto.model';
+import { CODIGO_DEVOLUCION_NO_SOLICITADA, DecisionReenvio, EnvioDevuelto, ReenviarEnvio, TEXTO_SIGUE_EN_REPARTO, estaDecidido, sigueEnRepartoConIncidencia, textoDecisionEnvio, textoEstadoEnvioDevuelto, textoResultadoDecision } from 'src/app/models/envio-devuelto.model';
 
 /**
  * NestoApp#267 (NestoAPI#699, corte 2): la agencia ha devuelto un envío (o lo tiene en incidencia) y hay que decir si el
@@ -56,6 +56,13 @@ export class EnvioDevueltoComponent {
     return estaDecidido(this.envio);
   }
 
+  /** NestoApp#308: incidentado sin devolución solicitada: no se ofrece decidir. */
+  get sigueEnReparto(): boolean {
+    return sigueEnRepartoConIncidencia(this.envio);
+  }
+
+  public readonly textoSigueEnReparto = TEXTO_SIGUE_EN_REPARTO;
+
   get textoDecision(): string {
     return textoDecisionEnvio(this.envio);
   }
@@ -76,7 +83,9 @@ export class EnvioDevueltoComponent {
         this.cargando = false;
         this.aplicarEnvio(envio);
         if (!envio) {
-          this.mensaje = `No se ha encontrado el envío ${this.numero} entre los devueltos de los últimos 60 días.`;
+          // NestoApp#308: un incidentado sin devolución solicitada ya no sale en Devueltos.
+          this.mensaje = `No se ha encontrado el envío ${this.numero} entre los devueltos de los últimos 60 días. ` +
+            'Si tiene una incidencia y sigue en reparto, Logística decidirá si vuelve; hasta entonces no hay nada que decidir.';
         }
       },
       error: error => {
@@ -107,7 +116,7 @@ export class EnvioDevueltoComponent {
   }
 
   public async reenviar(): Promise<void> {
-    if (!this.envio || this.enviando) {
+    if (!this.envio || this.enviando || this.sigueEnReparto) {
       return;
     }
     if (!(this.datos.Direccion || '').trim() || !(this.datos.CodPostal || '').trim()) {
@@ -119,7 +128,7 @@ export class EnvioDevueltoComponent {
   }
 
   public async abonar(): Promise<void> {
-    if (!this.envio || this.enviando) {
+    if (!this.envio || this.enviando || this.sigueEnReparto) {
       return;
     }
     const confirmar = await this.alertCtrl.create({
@@ -165,8 +174,11 @@ export class EnvioDevueltoComponent {
       const conflicto = error?.status === 409 || error?.statusCode === 409;
       // NestoApp#290: solo deciden quien hizo el pedido, su vendedor, Almacén, Dirección e Informática; el 403 trae el porqué.
       const sinPermiso = error?.status === 403 || error?.statusCode === 403;
+      // NestoApp#308: 409 DEVOLUCION_NO_SOLICITADA: sigue en reparto, Logística aún no ha pedido que vuelva.
+      const codigo = (error?.error?.Codigo ?? error?.error?.codigo ?? error?.Codigo ?? error?.codigo ?? '').toString();
+      const sinSolicitar = conflicto && codigo === CODIGO_DEVOLUCION_NO_SOLICITADA;
       const alerta = await this.alertCtrl.create({
-        header: conflicto ? 'Este envío ya está decidido' : sinPermiso ? 'No le corresponde decidir este envío' : 'No se ha podido anotar la decisión',
+        header: sinSolicitar ? 'Este envío sigue en reparto' : conflicto ? 'Este envío ya está decidido' : sinPermiso ? 'No le corresponde decidir este envío' : 'No se ha podido anotar la decisión',
         message: this.errorHandler.extractErrorMessage(error),
         buttons: ['Ok']
       });

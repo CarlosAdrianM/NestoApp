@@ -25,3 +25,9 @@
     height: 100%;
     overflow-y: scroll;
 }
+
+/* NestoApp#303: el nombre del estado de la dirección, discreto (pequeño y gris; vale en claro y en oscuro) */
+.nombre-estado {
+    font-size: 0.85em;
+    color: var(--ion-color-step-550, #737373);
+}

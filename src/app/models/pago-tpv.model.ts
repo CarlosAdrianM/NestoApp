@@ -7,6 +7,12 @@ export interface SolicitudPagoTPV {
     Correo: string;
     Movil?: string;
     Efectos?: EfectoAPagar[];
+    /**
+     * NestoAPI#849: el pedido que paga el enlace. La API lo guarda en el enlace (si existe y es del
+     * cliente) en vez de adivinarlo del concepto; si no puede, crea el enlace igual y devuelve el
+     * aviso `PedidoNoGuardado`. Una API anterior lo ignora.
+     */
+    PedidoRelacionado?: number;
 }
 
 export interface EfectoAPagar {
@@ -45,4 +51,13 @@ export interface AvisoEnlacePago {
 /** Los textos de los avisos, uno por párrafo; vacío si no hay ninguno. */
 export function textoAvisosEnlacePago(respuesta: RespuestaIniciarPago | null | undefined): string {
     return (respuesta?.Avisos || []).map(a => (a?.Texto || '').trim()).filter(t => !!t).join('\n\n');
+}
+
+/**
+ * NestoAPI#849: el número de pedido que se manda en `PedidoRelacionado`. Sin número válido no se
+ * manda nada (undefined no viaja en el JSON) y la API sigue sacándolo del concepto.
+ */
+export function pedidoRelacionadoDelEnlace(numeroPedido: number | string | null | undefined): number | undefined {
+    const numero = Number(numeroPedido);
+    return Number.isInteger(numero) && numero > 0 ? numero : undefined;
 }

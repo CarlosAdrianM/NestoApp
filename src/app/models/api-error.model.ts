@@ -52,6 +52,8 @@ export enum ApiErrorCode {
   PEDIDO_CAMBIADO = 'PEDIDO_CAMBIADO', // NestoAPI#873 (NestoApp#285): otro lo ha guardado desde que se abrió
   PEDIDO_EN_PREPARACION = 'PEDIDO_EN_PREPARACION', // NestoApp#287: añadir productos a un pedido con picking vivo
   AMPLIACION_OPCION_NO_VALIDA = 'AMPLIACION_OPCION_NO_VALIDA', // NestoApp#287
+  PEDIDO_NO_SE_PUEDE_BORRAR = 'PEDIDO_NO_SE_PUEDE_BORRAR', // NestoApp#305: mercancía o dinero en marcha
+  PEDIDO_JUSTIFICA_INSCRIPCIONES_EVENTO = 'PEDIDO_JUSTIFICA_INSCRIPCIONES_EVENTO', // NestoAPI#732: pide confirmación al borrar
 
   // Clientes
   DIAS_CON_PICKING = 'DIAS_CON_PICKING', // NestoAPI#541

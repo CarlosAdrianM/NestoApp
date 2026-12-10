@@ -2,6 +2,7 @@ import { Component, OnInit, ViewChild } from '@angular/core';
 import { FileOpener } from 'src/app/services/file-opener.service';
 import { FirebaseAnalytics } from 'src/app/services/firebase-analytics.service';
 import { NavController, AlertController, LoadingController } from '@ionic/angular';
+import { firstValueFrom } from 'rxjs';
 import { SelectorBase } from '../selectorbase/selectorbase.component';
 import { ListaPedidosVentaService } from './lista-pedidos-venta.service';
 import { PedidoVentaService } from '../pedido-venta/pedido-venta.service';
@@ -10,6 +11,14 @@ import { numerosRetenidos } from 'src/app/models/retencion-pedido.model';
 import { Usuario } from 'src/app/models/Usuario';
 import { EnviosAgenciasService } from 'src/app/services/envios-agencias.service';
 import { enviosDevueltosSinContestar, textoDevueltosSinContestar } from 'src/app/models/envio-devuelto.model';
+import { AutorizacionesPedidoService } from 'src/app/services/autorizaciones-pedido.service';
+import { AutorizacionPedido, esDelUsuario, solicitudesPendientes, textoClienteAutorizacion, textoQuienYCuando } from 'src/app/models/autorizacion-pedido.model';
+import { textoNotaEntrega } from 'src/app/models/nota-entrega.model';
+import { Events } from 'src/app/services/events.service';
+import {
+    esApiSinBusquedaDePedidos, esRespuestaDeBusqueda, mensajeErrorBusquedaPedidos, sePuedeBuscarEnTodos, textoResultadoBusqueda,
+    textoSinResultadosBusqueda
+} from 'src/app/models/busqueda-pedidos.model';
 import { RetencionPorFalta, retencionesPendientes, textoAvisoRetenidosPorFalta } from 'src/app/models/retencion-por-falta.model';
 
 @Component({
@@ -86,7 +95,9 @@ export class ListaPedidosVentaComponent extends SelectorBase implements OnInit {
         private firebaseAnalytics: FirebaseAnalytics,
         private pedidoVentaService: PedidoVentaService,
         private enviosAgencias: EnviosAgenciasService,
-        private usuario: Usuario
+        private usuario: Usuario,
+        private autorizacionesPedido: AutorizacionesPedidoService,
+        private events: Events
         ) {
         super();
         this.servicio = servicio;
@@ -94,6 +105,110 @@ export class ListaPedidosVentaComponent extends SelectorBase implements OnInit {
         this.alertCtrl = alertCtrl;
         this.loadingCtrl = loadingCtrl;
         this.cargarDatos();
+        // NestoApp#305: el detalle avisa al borrar un pedido; se quita de la lista sin volver a pedirla.
+        this.suscripcionPedidoBorrado = this.events.subscribe('pedidoBorrado', (borrado: any) => this.quitarPedidoBorrado(borrado));
+    }
+
+    private suscripcionPedidoBorrado: { unsubscribe(): void };
+
+    ngOnDestroy(): void {
+        this.suscripcionPedidoBorrado?.unsubscribe();
+    }
+
+    // ---- Sugerencia 1557 (gemela de Nesto 42253ac4): buscar también entre los pedidos ya servidos ----
+    // La lista solo trae los pedidos pendientes. La búsqueda va a GET PedidosVenta/Buscar, que decide el alcance con el token:
+    // un vendedor solo recibe los de su cartera y los que creó. Aquí no hay forma de buscar en los de otro vendedor.
+
+    /** El resultado en pantalla (null = se ven mis pedidos, como siempre). */
+    public resultadoBusqueda: any[] | null = null;
+    public textoBuscado = '';
+    public buscando = false;
+    /** Una API anterior (404/405): se deja de ofrecer sin enseñar ningún error. */
+    public busquedaNoDisponible = false;
+
+    /** Lo que pinta la lista: el resultado de la búsqueda (con las casillas de Pendientes y Picking filtrando sobre él) o mis pedidos. */
+    get pedidosALaVista(): any[] {
+        if (this.resultadoBusqueda === null) {
+            return this.datosFiltrados;
+        }
+        return this.resultadoBusqueda.filter(p => (!this.estaFiltradoPendientes || p.tienePendientes) && (!this.estaFiltradoPicking || p.tienePicking));
+    }
+
+    get viendoBusqueda(): boolean {
+        return this.resultadoBusqueda !== null;
+    }
+
+    get textoResultadoBusqueda(): string {
+        return this.viendoBusqueda ? textoResultadoBusqueda(this.textoBuscado, this.resultadoBusqueda.length) : '';
+    }
+
+    /** Se ofrece con un texto que la API admite (cifras, o 3 letras o más) y mientras no se esté viendo ya ese resultado. */
+    public puedeBuscarEnTodos(texto: any): boolean {
+        const t = (texto ?? '').toString().trim();
+        return !this.busquedaNoDisponible && !this.buscando && sePuedeBuscarEnTodos(t)
+            && !(this.viendoBusqueda && this.textoBuscado.toUpperCase() === t.toUpperCase());
+    }
+
+    public async buscarEnTodos(texto: any): Promise<void> {
+        const t = (texto ?? '').toString().trim();
+        if (this.buscando || this.busquedaNoDisponible || !sePuedeBuscarEnTodos(t)) {
+            return;
+        }
+        this.buscando = true;
+        this.firebaseAnalytics.logEvent('lista_pedidos_buscar_en_todos', {});
+        try {
+            const pedidos = await firstValueFrom(this.servicio.buscarEnTodos(t));
+            if (!esRespuestaDeBusqueda(pedidos)) {
+                this.busquedaNoDisponible = true; // una API anterior contestó otra cosa por la ruta por convención
+                return;
+            }
+            this.textoBuscado = t;
+            this.resultadoBusqueda = pedidos;
+            if (pedidos.length === 0) {
+                const alert = await this.alertCtrl.create({ header: 'Sin pedidos', message: textoSinResultadosBusqueda(t), buttons: ['Ok'] });
+                await alert.present();
+                this.volverAMisPedidos();
+            } else {
+                this.cargarRetenidos();
+            }
+        } catch (error) {
+            if (esApiSinBusquedaDePedidos(error)) {
+                this.busquedaNoDisponible = true;
+                return;
+            }
+            const alert = await this.alertCtrl.create({ header: 'No se ha podido buscar', message: mensajeErrorBusquedaPedidos(error), buttons: ['Ok'] });
+            await alert.present();
+        } finally {
+            this.buscando = false;
+        }
+    }
+
+    public volverAMisPedidos(): void {
+        this.resultadoBusqueda = null;
+        this.textoBuscado = '';
+    }
+
+    /** Al borrar el filtro se vuelve a mis pedidos; lo demás, como siempre. */
+    public filtrarBusqueda(searchbar: any): void {
+        if (this.viendoBusqueda && !(searchbar?.target?.value || '').toString().trim()) {
+            this.volverAMisPedidos();
+        }
+        super.filtrarBusqueda(searchbar);
+    }
+
+    public quitarPedidoBorrado(borrado: { empresa?: string; numero?: number }): void {
+        const numero = +borrado?.numero;
+        if (!numero) {
+            return;
+        }
+        const empresa = (borrado.empresa || '').trim();
+        const esElBorrado = (p: any) => +p?.numero === numero && (!empresa || !p?.empresa || (p.empresa + '').trim() === empresa);
+        const base: any = this;
+        for (const lista of ['datos', 'datosInicial', 'datosFiltrados', 'resultadoBusqueda']) {
+            if (Array.isArray(base[lista])) {
+                base[lista] = base[lista].filter((p: any) => !esElBorrado(p));
+            }
+        }
     }
 
     public mostrarImagenes: boolean = false;
@@ -150,9 +265,48 @@ export class ListaPedidosVentaComponent extends SelectorBase implements OnInit {
         this.nav.navigateForward('pedido-venta', { queryParams: { empresa: (primero.Empresa || '1').trim(), numero: +primero.Pedido } });
     }
 
+    /**
+     * NestoApp#306 (sugerencia 1523, gemela de Nesto#657): los pedidos mandados a autorizar todavía no existen como pedido y
+     * «desaparecían». Sus solicitudes Pendientes (las del vendedor y las que la API le deja autorizar) se enseñan aquí, aparte
+     * de los pedidos: sin número, fuera de filtros, recuentos y totales. Al tocarla se abre en «Autorizaciones de pedidos».
+     */
+    public pendientesAutorizacion: AutorizacionPedido[] = [];
+
+    /** Sin sondeo: al cargar la lista y al volver a ella. Si falla (o la API es anterior), la lista de pedidos sale igual. */
+    public cargarPendientesAutorizacion(): void {
+        this.autorizacionesPedido.leer(true, false).subscribe({
+            next: lista => this.pendientesAutorizacion = solicitudesPendientes(lista),
+            error: () => this.pendientesAutorizacion = []
+        });
+    }
+
+    /** No son pedidos: con los filtros de presupuestos o de picking no pintan nada. */
+    get verPendientesAutorizacion(): boolean {
+        return this.pendientesAutorizacion.length > 0 && !this.estaFiltradoPresupuestos && !this.estaFiltradoPicking;
+    }
+
+    public textoClienteSolicitud(solicitud: AutorizacionPedido): string {
+        return textoClienteAutorizacion(solicitud);
+    }
+
+    public textoQuienSolicitud(solicitud: AutorizacionPedido): string {
+        return textoQuienYCuando(solicitud, esDelUsuario(solicitud, this.usuario?.nombre));
+    }
+
+    public abrirSolicitud(solicitud: AutorizacionPedido): void {
+        this.firebaseAnalytics.logEvent('lista_pedidos_abrir_pendiente_autorizacion', { id: solicitud.Id });
+        this.nav.navigateForward('autorizaciones-pedido', { queryParams: { id: solicitud.Id } });
+    }
+
+    /** NestoApp#298: «Nota de entrega» / «Nota de recogida» / «Nota de cobro» si la lista lo trae; '' en un pedido normal. */
+    public textoNota(pedido: any): string {
+        return textoNotaEntrega(pedido);
+    }
+
     ionViewWillEnter(): void {
         this.cargarDevueltosSinContestar();
         this.cargarRetenidosPorFalta();
+        this.cargarPendientesAutorizacion();
     }
 
     public estaRetenido(pedido: any): boolean {

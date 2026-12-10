@@ -7,6 +7,7 @@ import { Usuario } from 'src/app/models/Usuario';
 import { Configuracion } from '../configuracion/configuracion/configuracion.component';
 import { SugerenciasContactoRespuesta, VendedorVisible } from 'src/app/models/sugerencias-contacto.model';
 import { ChequeRegaloPendiente, ResumenChequesRegalo } from 'src/app/models/cheques-regalo-vendedor.model';
+import { CuponPendiente, ResumenCupones } from 'src/app/models/cupones-vendedor.model';
 
 @Injectable({
   providedIn: 'root'
@@ -78,15 +79,31 @@ export class ListaRapportsService {
       return this.http.get<any[]>(this._baseUrl+'/GetClientesSinVisitar', { params });
   }
 
+  /**
+   * Buscar rapports por una palabra (sugerencia 1628, Nesto 1.10.76.0). El vendedor usa la acción nueva de la API
+   * (`?filtro=&todosLosVendedores=false`, SIN vendedor): el alcance lo decide el servidor con el token y son los rapports de
+   * SUS clientes, los de su equipo por la ficha o por grupo de productos (el vendedor de peluquería), los escribiera quien
+   * los escribiera. Nunca se pide «todos» por ahí. Con una API anterior (la acción no existe), la búsqueda de siempre.
+   * Quien ya veía los de todos (`permitirVerTodosLosPedidos`) sigue con la de siempre, sin cambios.
+   */
   public cargarRapportsFiltrados(filtroBuscar: string): Observable<any> {
-      let params: HttpParams = new HttpParams();
-      if (!this.usuario.permitirVerTodosLosPedidos) {
-          params = params.append('vendedor', this.usuario.vendedor);
-      } else {
-          params = params.append('vendedor','');
+      if (this.usuario.permitirVerTodosLosPedidos) {
+          return this.buscarRapportsPorVendedor(filtroBuscar, '');
       }
-      params = params.append('filtro', filtroBuscar);
+      const params = new HttpParams().set('filtro', filtroBuscar).set('todosLosVendedores', 'false');
+      return this.http.get(this._baseUrl, { params }).pipe(
+          catchError(error => {
+              const estado = error?.status ?? error?.statusCode;
+              if (estado === 400 || estado === 404 || estado === 405) {
+                  return this.buscarRapportsPorVendedor(filtroBuscar, this.usuario.vendedor);
+              }
+              return throwError(() => error);
+          })
+      );
+  }
 
+  private buscarRapportsPorVendedor(filtroBuscar: string, vendedor: string): Observable<any> {
+      const params = new HttpParams().set('vendedor', vendedor ?? '').set('filtro', filtroBuscar);
       return this.http.get(this._baseUrl, { params });
   }
 
@@ -128,6 +145,23 @@ export class ListaRapportsService {
       const params = new HttpParams().set('empresa', Configuracion.EMPRESA_POR_DEFECTO).set('vendedor', vendedor);
       return this.http.get<ChequeRegaloPendiente[]>(Configuracion.API_URL + '/ChequesRegalo/Pendientes', { params }).pipe(
           map(cheques => cheques || [])
+      );
+  }
+
+  /**
+   * Sugerencia 1539: resumen de cupones de evento por vendedor. Sin `vendedor`: los que la API deja ver a quien
+   * pregunta (un vendedor, solo el suyo). Los errores (403, 404 de una API anterior…) los trata quien llama.
+   */
+  public cargarResumenCupones(): Observable<ResumenCupones> {
+      const params = new HttpParams().set('empresa', Configuracion.EMPRESA_POR_DEFECTO);
+      return this.http.get<ResumenCupones>(Configuracion.API_URL + '/Cupones/Resumen', { params });
+  }
+
+  /** Sugerencia 1539: los cupones sin gastar de los clientes del vendedor, el que caduca antes primero. */
+  public cargarCuponesPendientes(vendedor: string): Observable<CuponPendiente[]> {
+      const params = new HttpParams().set('empresa', Configuracion.EMPRESA_POR_DEFECTO).set('vendedor', vendedor);
+      return this.http.get<CuponPendiente[]>(Configuracion.API_URL + '/Cupones/Pendientes', { params }).pipe(
+          map(cupones => cupones || [])
       );
   }
 

@@ -1,7 +1,7 @@
 import { HttpClient, HttpHeaders, HttpParams } from '@angular/common/http';
 import { AvisoCondicionesCampana, PeticionAvisoCondicionesCampana } from 'src/app/models/aviso-condiciones-campana.model';
 import { Injectable } from '@angular/core';
-import { Observable, of } from 'rxjs';
+import { Observable, of, throwError } from 'rxjs';
 import { catchError, map, timeout } from 'rxjs/operators';
 import { Configuracion } from '../configuracion/configuracion/configuracion.component';
 import { LineaPortesServirJunto, ProductoBonificadoConCantidad, ProductosBonificablesResponse, ValidarServirJuntoRequest, ValidarServirJuntoResponse } from '../../models/ganavisiones.model';
@@ -17,6 +17,11 @@ import { SustitucionProducto } from '../../models/sustitucion-producto.model';
 import { FechaEntregaAgencia } from '../../models/fecha-entrega-agencia.model';
 import { AvisoCampanaSoloEnStock } from '../../models/campana-solo-en-stock.model';
 import { CampanaSoloEnStockService } from '../../services/campana-solo-en-stock.service';
+import { RegaloPrimerPedido } from '../../models/regalo-primer-pedido.model';
+
+/** NestoApp#299: lo que se dice si se intenta enviar un pedido que ya no está en la plantilla (ya enviado o vaciado). */
+export const MENSAJE_SIN_PEDIDO_QUE_ENVIAR = 'No hay ningún pedido que enviar. Si acaba de enviarlo, ya está guardado: compruébelo en la lista de pedidos antes de repetirlo.';
+
 
 @Injectable({
   providedIn: 'root'
@@ -29,7 +34,15 @@ export class PlantillaVentaService {
 
   private _baseUrl: string = Configuracion.API_URL + '/PedidosVenta';
 
+  /** NestoApp#299: sin pedido no se llama a la API; error controlado (antes era un TypeError leyendo de null). */
+  private sinPedido(): Observable<never> {
+    return throwError(() => new Error(MENSAJE_SIN_PEDIDO_QUE_ENVIAR));
+  }
+
   public crearPedido(pedido: any, saltarValidacion: boolean = false): Observable<any> {
+    if (!pedido) {
+      return this.sinPedido();
+    }
     let headers: any = new HttpHeaders();
     headers = headers.append('Content-Type', 'application/json');
 
@@ -38,7 +51,7 @@ export class PlantillaVentaService {
       ? { ...pedido, CreadoSinPasarValidacion: true }
       : pedido;
 
-    console.log('Crear pedido - saltarValidacion:', saltarValidacion, '- CreadoSinPasarValidacion:', pedidoAEnviar.CreadoSinPasarValidacion);
+    console.log('Crear pedido - saltarValidacion:', saltarValidacion);
 
     return this.http.post(this._baseUrl, JSON.stringify(pedidoAEnviar), { headers: headers });
   }
@@ -80,6 +93,9 @@ export class PlantillaVentaService {
   }
 
   public modificarPedido(pedido: any, saltarValidacion: boolean = false): Observable<any> {
+    if (!pedido) {
+      return this.sinPedido();
+    }
     let headers: any = new HttpHeaders();
     headers = headers.append('Content-Type', 'application/json');
 
@@ -187,6 +203,24 @@ export class PlantillaVentaService {
     );
   }
 
+  /**
+   * NestoApp#309 / NestoAPI#912: la propuesta de regalo de bienvenida del primer pedido del cliente. null si no aplica
+   * (204), si la API es anterior (404), si tarda o si falla: nunca lanza y nunca enseña un error.
+   */
+  public regaloPrimerPedido(empresa: string, cliente: string, contacto: string, almacen: string): Observable<RegaloPrimerPedido | null> {
+    const params = new HttpParams()
+      .set('empresa', (empresa ?? '').toString().trim())
+      .set('cliente', (cliente ?? '').toString().trim())
+      .set('contacto', (contacto ?? '').toString().trim())
+      .set('almacen', (almacen ?? '').toString().trim())
+      .set('pedido', '0');
+    return this.http.get<RegaloPrimerPedido>(this._baseUrl + '/RegaloPrimerPedido', { params }).pipe(
+      timeout(8000),
+      map(regalo => regalo ?? null),
+      catchError(() => of(null))
+    );
+  }
+
   public mandarCobroTarjeta(cobroTarjetaCorreo: string, cobroTarjetaMovil: string, totalPedido: number, numeroPedido: string, cliente: string) {
     const url = Configuracion.API_URL + "/ReclamacionDeuda";
     let headers: any = new HttpHeaders();
@@ -242,6 +276,9 @@ export class PlantillaVentaService {
   }
 
   public unirPedidos(empresa: string, numeroPedidoOriginal: number, pedidoAmpliacion: any, saltarValidacion: boolean = false): Observable<any> {
+    if (!pedidoAmpliacion || numeroPedidoOriginal == null) {
+      return this.sinPedido();
+    }
     let headers: any = new HttpHeaders();
     headers = headers.append('Content-Type', 'application/json');
     const url = Configuracion.API_URL + "/PedidosVenta/UnirPedidos";

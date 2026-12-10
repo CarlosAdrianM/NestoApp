@@ -105,5 +105,9 @@ describe('AdelantarCuponComponent (#291)', () => {
     expect(textoCuponAdelantado(cupon({ Adelantado: true, AdelantadoPor: 'NUEVAVISION\\Alberto', AdelantadoEl: '2026-11-23T10:15:00' })))
       .toBe('Adelantado por excepción por Alberto el 23/11/2026.');
     expect(textoCuponAdelantado(cupon({ Adelantado: true }))).toBe('Adelantado por excepción.');
+    // #297 (NestoAPI#910): la API manda el usuario ya sin dominio; y con Adelantado a false no se dice nada aunque vengan los otros.
+    expect(textoCuponAdelantado(cupon({ Adelantado: true, AdelantadoPor: 'Alberto', AdelantadoEl: '2026-11-23T10:15:00' })))
+      .toBe('Adelantado por excepción por Alberto el 23/11/2026.');
+    expect(textoCuponAdelantado(cupon({ Adelantado: false, AdelantadoPor: 'Alberto', AdelantadoEl: '2026-11-23T10:15:00' }))).toBe('');
   });
 });

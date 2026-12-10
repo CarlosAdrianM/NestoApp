@@ -13,42 +13,53 @@
 </ion-header>
 
 <ion-content>
+    <!-- NestoApp#304: los portes los pone la aplicación; el vendedor no los modifica -->
+    <ion-item *ngIf="esPortes" color="warning" lines="none">
+      <ion-icon slot="start" name="lock-closed-outline"></ion-icon>
+      <ion-label class="ion-text-wrap">{{ textoPortesSoloLectura }}</ion-label>
+    </ion-item>
     <form>
       <ion-item>
-        <ion-input label="Producto" label-placement="start" type="text" #inputProducto required [disabled]="linea.estado > 1 || linea.picking > 0"
+        <ion-input label="Producto" label-placement="start" type="text" #inputProducto required [disabled]="esPortes || linea.estado > 1 || linea.picking > 0"
                    (ionBlur)="cambiarProducto($event.target.value)" [ngModel]="linea.Producto"
                    name="producto" (ionFocus)="seleccionarTexto($event)" (press)="abrirProducto()"></ion-input>
       </ion-item>
       <ion-item>
-        <ion-input label="Texto" label-placement="start" type="text" [disabled]="linea.estado > 2"
+        <ion-input label="Texto" label-placement="start" type="text" [disabled]="esPortes || linea.estado > 2"
                    [(ngModel)]="linea.texto" name="texto"
                    (ionFocus)="seleccionarTexto($event)"></ion-input>
       </ion-item>
       <ion-item>
-        <ion-input label="Cantidad" label-placement="start" type="text" [disabled]="linea.estado > 1 || linea.picking > 0"
+        <ion-input label="Cantidad" label-placement="start" type="text" [disabled]="esPortes || linea.estado > 1 || linea.picking > 0"
                    [(ngModel)]="linea.Cantidad" name="Cantidad"
                    (ionBlur)="cambiarCantidad(linea.Producto)"
                    (ionFocus)="seleccionarTexto($event)"></ion-input>
       </ion-item>
       <ion-item>
-        <ion-input label="Precio" label-placement="start" type="number" [disabled]="linea.estado > 2"
+        <ion-input label="Precio" label-placement="start" type="number" [disabled]="esPortes || linea.estado > 2"
                    [(ngModel)]="linea.PrecioUnitario" name="PrecioUnitario"
                    (ionFocus)="seleccionarTexto($event)"></ion-input>
       </ion-item>
       <ion-item>
-        <ion-input label="Descuento" label-placement="start" [disabled]="linea.estado > 2 || !linea.AplicarDescuento"
+        <ion-input label="Descuento" label-placement="start" [disabled]="esPortes || linea.estado > 2 || !linea.AplicarDescuento"
                    [ngModel]="descuentoCadena" (change)="actualizarDescuento($event.target.value)" name="DescuentoLinea"
                    (ionFocus)="seleccionarTexto($event)"></ion-input>
       </ion-item>
       <ion-item>
         <ion-label>Aplicar Descuento</ion-label>
-        <ion-checkbox slot="end" aria-label="Aplicar Descuento" [disabled]="linea.estado > 2"
+        <ion-checkbox slot="end" aria-label="Aplicar Descuento" [disabled]="esPortes || linea.estado > 2"
                    [(ngModel)]="linea.AplicarDescuento" name="AplicarDescuento"></ion-checkbox>
       </ion-item>
       <ion-item>
         <ion-input label="Descuento Producto" label-placement="start" [disabled]="true"
                    [ngModel]="linea.DescuentoProducto | percent" name="DescuentoProducto"
                    (ionFocus)="seleccionarTexto($event)"></ion-input>
+      </ion-item>
+      <!-- NestoApp#307: de dónde sale el descuento, cuando la API lo dice -->
+      <ion-item *ngIf="motivoDescuento" lines="none">
+        <ion-label class="ion-text-wrap">
+          <ion-badge [color]="motivoDescuento.esOutlet ? 'warning' : 'medium'" style="white-space: normal; font-weight: normal;">{{ motivoDescuento.texto }}</ion-badge>
+        </ion-label>
       </ion-item>
 
 </form>

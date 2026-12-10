@@ -12,6 +12,7 @@ import { firstValueFrom, forkJoin, of } from 'rxjs';
 import { catchError, defaultIfEmpty, tap } from 'rxjs/operators';
 import { SelectorPlantillaVentaDetalleService } from '../selector-plantilla-venta-detalle/selector-plantilla-venta-detalle.service';
 import { aplicarStockDelAlmacen, ponerDisponibleDelAlmacen } from 'src/app/models/stock-almacen';
+import { RegaloPrimerPedido, camposRegaloPrimerPedido, hayRegaloPrimerPedido, lineaRegaloPrimerPedido } from 'src/app/models/regalo-primer-pedido.model';
 
 @Component({
     selector: 'selector-plantilla-venta',
@@ -31,6 +32,11 @@ export class SelectorPlantillaVentaComponent extends SelectorBase implements OnD
   @Output() productosCargados = new EventEmitter<void>();
   /** NestoApp#244: al tocar un curso no se abre el detalle: la plantilla elige evento y modalidad. */
   @Output() cursoElegido = new EventEmitter<any>();
+  /**
+   * NestoApp#309: la plantilla del cliente ha terminado de cargar, con productos o sin ellos (el cliente nuevo no
+   * tiene compras y productosCargados no se emite). Es cuando se puede añadir el regalo de bienvenida.
+   */
+  @Output() plantillaLista = new EventEmitter<void>();
 
   constructor(
       private servicio: SelectorPlantillaVentaService, 
@@ -81,6 +87,7 @@ export class SelectorPlantillaVentaComponent extends SelectorBase implements OnD
 
   public async cargarDatos(cliente: any): Promise<void> {
       this.clienteSinCompras = false;
+      this.quitarRegaloBienvenida(); // NestoApp#309: el regalo era del cliente anterior
       const loading = await this.loadingCtrl.create({
           message: 'Cargando Productos...',
       });
@@ -96,6 +103,7 @@ export class SelectorPlantillaVentaComponent extends SelectorBase implements OnD
                 // NestoApp#284: un cliente sin compras no es un error. Se dice en la lista vacía qué hacer.
                 this.clienteSinCompras = true;
                 this.setFocus();
+                this.plantillaLista.emit(); // NestoApp#309
               } else {
                 this.servicio.ponerStocks(data, this.almacen, false, this.usuario.almacenesPlantillaVenta.split(',')).subscribe(
                     async data => {
@@ -112,6 +120,7 @@ export class SelectorPlantillaVentaComponent extends SelectorBase implements OnD
                         this.inicializarDatos(data);
                         // Emitir evento cuando los productos terminan de cargar (Issue #77)
                         this.productosCargados.emit();
+                        this.plantillaLista.emit(); // NestoApp#309: después, para que un borrador ya tenga sus líneas
                     },
                     async error =>{
                         await loading.dismiss();
@@ -555,6 +564,41 @@ export class SelectorPlantillaVentaComponent extends SelectorBase implements OnD
   }
   set baseImponibleParaPortes(value: number) {
       this._baseImponibleParaPortes = value;
+  }
+
+  /**
+   * NestoApp#309 / NestoAPI#912: añade a la plantilla la línea del regalo de bienvenida (1 unidad al 100 %), con su
+   * motivo. Si el producto ya está en la plantilla sin unidades, se usa esa línea; si ya lleva unidades (un borrador
+   * que lo traía), no se toca. Devuelve true si la ha puesto.
+   */
+  public anadirRegaloBienvenida(regalo: RegaloPrimerPedido): boolean {
+    if (!hayRegaloPrimerPedido(regalo)) {
+      return false;
+    }
+    const numero = regalo.Producto.toString().trim();
+    const linea = this.datosIniciales().find(d => (d.producto ?? '').toString().trim() === numero);
+    if (linea) {
+      if ((+linea.cantidad || 0) + (+linea.cantidadOferta || 0) > 0) {
+        return false;
+      }
+      Object.assign(linea, camposRegaloPrimerPedido(regalo));
+      return true;
+    }
+    this.agregarDato(lineaRegaloPrimerPedido(regalo));
+    return true;
+  }
+
+  /** NestoApp#309: al cargar otro cliente, la línea del regalo del anterior se va (aunque el nuevo no tenga compras). */
+  private quitarRegaloBienvenida(): void {
+    const datos = this.datosIniciales();
+    for (let i = datos.length - 1; i >= 0; i--) {
+      if (datos[i]?.esRegaloBienvenida) {
+        datos.splice(i, 1);
+      }
+    }
+    if (this.datosFiltrados && this.datosFiltrados !== datos && this.datosFiltrados.some(d => d?.esRegaloBienvenida)) {
+      this.datosFiltrados = this.datosFiltrados.filter(d => !d?.esRegaloBienvenida);
+    }
   }
 
   /**

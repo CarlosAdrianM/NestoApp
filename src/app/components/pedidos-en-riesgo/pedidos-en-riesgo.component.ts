@@ -2,6 +2,7 @@ import { Component } from '@angular/core';
 import { AlertController, NavController } from '@ionic/angular';
 import { ErrorHandlerService } from 'src/app/services/error-handler.service';
 import { FirebaseAnalytics } from 'src/app/services/firebase-analytics.service';
+import { textoNotaEntrega } from 'src/app/models/nota-entrega.model';
 import { PedidosEnRiesgoService } from 'src/app/services/pedidos-en-riesgo.service';
 import {
   AvisosPromesaRiesgo, PedidoPromesaRiesgo, colorEstadoPromesa, estaResuelto, pedidosEnRiesgoPendientes, textoEstadoPromesa, textoFechasPromesa,
@@ -30,6 +31,8 @@ export class PedidosEnRiesgoComponent {
   public guardandoAvisos = false;
 
   public readonly textoEstado = textoEstadoPromesa;
+  /** NestoApp#298: marca de nota de entrega, solo si la lista lo trae. */
+  public readonly textoNota = textoNotaEntrega;
   public readonly colorEstado = colorEstadoPromesa;
   public readonly textoFechas = textoFechasPromesa;
   public readonly textoResolucion = textoResolucionPromesa;

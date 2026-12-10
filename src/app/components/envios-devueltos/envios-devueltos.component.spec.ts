@@ -50,6 +50,14 @@ describe('EnviosDevueltosComponent (#267)', () => {
     expect(nav.navigateForward).toHaveBeenCalledWith('envio-devuelto', { queryParams: { empresa: '1', envio: 4, pedido: 930001 } });
   });
 
+  it('#308: un incidentado sin devolución solicitada no cuenta como «sin decidir»', () => {
+    componente = new EnviosDevueltosComponent(servicio, { vendedor: 'JM' } as any, nav, { logEvent: () => { } } as any);
+    expect(componente.enReparto(envio({ Estado: 3 }) as any)).toBeTrue();
+    expect(componente.enReparto(envio({ Estado: 3, Vuelve: true }) as any)).toBeFalse();
+    expect(componente.enReparto(envio({ Estado: 3, HaVuelto: true }) as any)).toBeFalse();
+    expect(componente.enReparto(envio({ Estado: 4 }) as any)).toBeFalse();
+  });
+
   it('con una API anterior (404) lo dice', () => {
     servicio.leerDevueltos.and.returnValue(throwError(() => ({ status: 404 })));
     componente = new EnviosDevueltosComponent(servicio, { vendedor: 'JM' } as any, nav, { logEvent: () => { } } as any);

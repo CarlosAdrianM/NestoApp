@@ -29,6 +29,25 @@ describe('ModalInscribirEventoComponent (#217)', () => {
     modal.cliente = { empresa: '1 ', cliente: '15191 ', contacto: '0' };
   });
 
+  it('#301: tras inscribir con reserva pendiente de pago se pueden pedir los datos de la transferencia', async () => {
+    const datosTransferencia = { ofrecer: jasmine.createSpy('ofrecer').and.returnValue(Promise.resolve(true)) };
+    modal = new ModalInscribirEventoComponent(null, servicio, null, null, null, { logEvent: () => { } } as any, datosTransferencia as any);
+    modal.cliente = { empresa: '1', cliente: '15191', contacto: '0' };
+    servicio.inscribir.and.returnValue(of({ Id: 9, Evento: 'Curso PDRN', Estado: 'Reservada', EstadoTexto: 'Reservada' }));
+    await modal.ngOnInit();
+    modal.elegir(modal.eventos[0]);
+    modal.formaPago = 'Transferencia';
+    await modal.inscribir();
+
+    expect(modal.hayDatosTransferencia(modal.resultado)).toBeTrue();
+    await modal.copiarDatosTransferencia(modal.resultado);
+    expect(datosTransferencia.ofrecer).toHaveBeenCalledWith(9);
+
+    datosTransferencia.ofrecer.calls.reset();
+    await modal.copiarDatosTransferencia({ Id: 10, Estado: 'Pagada', EstadoTexto: 'Pagada' } as any);
+    expect(datosTransferencia.ofrecer).not.toHaveBeenCalled();
+  });
+
   it('ofrece solo los eventos futuros con plaza', async () => {
     await modal.ngOnInit();
     expect(modal.eventos.map(e => e.Id)).toEqual([1]);

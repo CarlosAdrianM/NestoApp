@@ -98,7 +98,7 @@ export function textoFacturaCheque(cheque: ChequeRegaloPendiente): string {
   return `Factura ${cheque.FacturaOrigen.trim()}${fecha ? ' del ' + fecha : ''}: ${euros(cheque.TotalFactura)}`;
 }
 
-export function textoUltimoContactoCheque(cheque: ChequeRegaloPendiente): string {
+export function textoUltimoContactoCheque(cheque: { DiasDesdeUltimoContacto: number | null } | null | undefined): string {
   const dias = cheque?.DiasDesdeUltimoContacto;
   if (dias === null || dias === undefined) {
     return 'No consta ninguna conversación';

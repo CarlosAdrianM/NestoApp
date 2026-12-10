@@ -58,4 +58,16 @@ describe('AutorizacionesPedidoService (#280, #290; Novedades 1258)', () => {
     expect(anular.request.method).toBe('DELETE');
     anular.flush({ Id: 12, Estado: 'Anulada' });
   });
+
+  it('1556: ConfirmarDuplicada solo viaja cuando se ha confirmado', () => {
+    servicio.autorizar(12, 'vale').subscribe();
+    const sin = http.expectOne(r => r.url.endsWith('/PedidosVenta/Autorizaciones/12/Autorizar'));
+    expect(sin.request.body).toEqual({ Comentario: 'vale' });
+    sin.flush({ Id: 12, Estado: 'Autorizada', Pedido: 1 });
+
+    servicio.autorizar(12, '', true).subscribe();
+    const con = http.expectOne(r => r.url.endsWith('/PedidosVenta/Autorizaciones/12/Autorizar'));
+    expect(con.request.body).toEqual({ Comentario: null, ConfirmarDuplicada: true });
+    con.flush({ Id: 12, Estado: 'Autorizada', Pedido: 2 });
+  });
 });

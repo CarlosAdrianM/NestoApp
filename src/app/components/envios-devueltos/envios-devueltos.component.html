@@ -26,7 +26,7 @@
   </ion-item>
   <ion-item *ngIf="mensaje" lines="none"><ion-label class="ion-text-wrap">{{ mensaje }}</ion-label></ion-item>
   <ion-item *ngIf="!cargando && !mensaje && visibles.length === 0" lines="none">
-    <ion-label class="ion-text-wrap">{{ numeroResueltos > 0 ? 'No queda ningún envío devuelto por resolver.' : 'No hay envíos devueltos ni con incidencia en los últimos 60 días.' }}</ion-label>
+    <ion-label class="ion-text-wrap">{{ numeroResueltos > 0 ? 'No queda ningún envío devuelto por resolver.' : 'No hay envíos devueltos en los últimos 60 días.' }}</ion-label>
   </ion-item>
 
   <ion-list *ngIf="visibles.length > 0">
@@ -34,7 +34,8 @@
       <ion-label class="ion-text-wrap">
         <p>
           <ion-badge [color]="envio.Estado === 3 ? 'warning' : 'danger'">{{ textoEstado(envio.Estado) }}</ion-badge>
-          <ion-badge *ngIf="!decidido(envio)" color="primary">Sin decidir</ion-badge>
+          <ion-badge *ngIf="!decidido(envio) && !enReparto(envio)" color="primary">Sin decidir</ion-badge>
+          <ion-badge *ngIf="enReparto(envio)" color="medium">Sigue en reparto</ion-badge>
           <ion-badge *ngIf="envio.Decision === 'Reenviar'" color="success">Se reenvía</ion-badge>
           <ion-badge *ngIf="envio.Decision === 'Abonar'" color="medium">Se abona</ion-badge>
           <ion-badge *ngIf="resuelto(envio)" color="medium">Resuelto</ion-badge>

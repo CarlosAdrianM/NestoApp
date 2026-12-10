@@ -5,6 +5,7 @@ import { SelectorClientesService } from './selector-clientes.service';
 import { Keyboard } from '../../services/keyboard.service';
 import { Events } from 'src/app/services/events.service';
 import { Router } from '@angular/router';
+import { datosAltaDesdeBusqueda, textoSinClientes } from 'src/app/models/alta-desde-busqueda.model';
 
 @Component({
     selector: 'selector-clientes',
@@ -53,10 +54,14 @@ export class SelectorClientesComponent extends SelectorBase {
       this.servicio.getClientes(filtro).subscribe(
           async data => {
               if (data.length === 0) {
+                  // Sugerencia 1538: no es un error; se dice que no hay nadie y se ofrece el alta con lo escrito.
                   const alert: any = await this.alertCtrl.create({
-                      header: 'Error',
-                      message: 'No se encuentra ningún cliente que coincida con ' + filtro,
-                      buttons: ['Ok'],
+                      header: 'Sin resultados',
+                      message: textoSinClientes(filtro),
+                      buttons: [
+                          { text: 'Dar de alta un cliente nuevo', handler: () => { this.darDeAltaConLoEscrito(filtro); } },
+                          { text: 'Cerrar', role: 'cancel' },
+                      ],
                   });
                   await loading.dismiss();
                   await alert.present();
@@ -76,6 +81,11 @@ export class SelectorClientesComponent extends SelectorBase {
             
           }
       );
+  }
+
+  /** NestoApp#303: `nombreEstado` de GET api/Clientes («Visita de comercial»…), el de cada dirección; '' si llega null o no llega. */
+  public nombreEstado(cliente: any): string {
+      return (cliente?.nombreEstado ?? '').toString().trim();
   }
 
   public colorEstado(estado: number): string {
@@ -114,6 +124,11 @@ export class SelectorClientesComponent extends SelectorBase {
         contacto: cliente.contacto
     }})
 }
+
+  /** Sugerencia 1538: abre el alta con lo escrito en su campo (teléfono, correo o nombre). */
+  public darDeAltaConLoEscrito(filtro: string): void {
+      this.router.navigate(['cliente'], { queryParams: datosAltaDesdeBusqueda(filtro) });
+  }
 
   annadirCliente(event: Event): void {
       event.stopPropagation();

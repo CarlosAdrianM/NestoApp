@@ -17,7 +17,8 @@
           <h2 class="ion-text-wrap">{{ cliente.nombre }}</h2>
           <h3 class="ion-text-wrap">{{ cliente.direccionCompleta || cliente.direccion }}</h3>
           <p class="ion-text-wrap">{{ cliente.codigoPostal }} {{ cliente.poblacion }} ({{ cliente.provincia }})</p>
-          <p class="ion-text-wrap">{{ cliente.cliente }} - {{ cliente.telefono }}</p>
+          <!-- NestoApp#303 (sugerencia 1516): el estado de ESA dirección, en pequeño y gris, en la misma línea (sin añadir altura) -->
+          <p class="ion-text-wrap">{{ cliente.cliente }} - {{ cliente.telefono }}<span class="nombre-estado" *ngIf="nombreEstado(cliente)"> · {{ nombreEstado(cliente) }}</span></p>
           <p class="ion-text-wrap">{{ cliente.comentarios }}</p>
           <ion-fab horizontal="end" vertical="center" edge>
             <ion-fab-button size="small" (click)="crearContacto($event, cliente)" horizontal="end" [disabled]="cliente.cifNif == null"><ion-icon name="add"></ion-icon></ion-fab-button>

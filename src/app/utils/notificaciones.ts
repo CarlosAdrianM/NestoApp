@@ -26,7 +26,10 @@ export const TIPO_NOTIFICACION_AMPLIACION_PEDIDO_EN_PREPARACION = 'AmpliacionPed
 export const TIPO_NOTIFICACION_PEDIDO_JUNTO_CON_PENDIENTE_ESPERANDO = 'PedidoJuntoConPendienteEsperando';
 /** NestoApp#290 / NestoAPI#880: faltó algún bulto en una entrega del reparto propio (trae envio y, si lo hay, pedido: abre el pedido). */
 export const TIPO_NOTIFICACION_ENTREGA_INCOMPLETA_REPARTO = 'EntregaIncompletaReparto';
-/** NestoApp#291 / NestoAPI#885: el cliente no ha asistido al curso de un cupón adelantado por excepción (abre el cliente). */
+/**
+ * NestoApp#291/#297 / NestoAPI#885 y #910: el cliente no ha asistido al curso de un cupón adelantado por excepción (abre el cliente).
+ * Datos confirmados en la API: tipo, empresa, cliente, contacto, codigo, importe, evento. No trae pedido.
+ */
 export const TIPO_NOTIFICACION_CUPON_ADELANTADO_SIN_ASISTIR = 'CuponAdelantadoSinAsistir';
 /**
  * NestoApp#280/#290 (Novedades 1258): han autorizado o denegado el pedido que el vendedor pidió que le crearan (trae id, estado

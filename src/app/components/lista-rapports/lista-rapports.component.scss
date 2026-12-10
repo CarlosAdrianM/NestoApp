@@ -109,3 +109,8 @@ ion-item.atendida {
     gap: 4px;
     margin-top: 6px;
 }
+
+/* Sugerencia 1539: el cupón que aún no vale, atenuado */
+.cupon-aun-no-vale {
+  opacity: 0.6;
+}

@@ -38,7 +38,7 @@
     </ion-label>
   </ion-item>
 
-  <ion-card *ngFor="let solicitud of solicitudes">
+  <ion-card *ngFor="let solicitud of solicitudes" [class.posible-duplicada]="esPosibleDuplicada(solicitud)">
     <ion-card-header (click)="abrir(solicitud)">
       <ion-card-subtitle>
         <ion-badge [color]="colorEstado(solicitud.Estado)">{{ solicitud.Estado }}</ion-badge>
@@ -52,6 +52,11 @@
       <p class="motivos">{{ textoMotivos(solicitud) }}</p>
       <p *ngIf="solicitud.Comentario" class="comentario">«{{ solicitud.Comentario }}»</p>
       <p *ngIf="!estaPendiente(solicitud)" class="resolucion">{{ textoResolucion(solicitud) }}</p>
+      <!-- Incidencia 1556: parece la repetición de una petición que ya se autorizó (y ya es un pedido) -->
+      <div *ngIf="esPosibleDuplicada(solicitud)" class="aviso-duplicada">
+        <ion-icon name="copy-outline"></ion-icon>
+        <span><strong>¿Duplicada?</strong> {{ textoPosibleDuplicada(solicitud) }}</span>
+      </div>
 
       <!-- El pedido tal como se mandó, con las líneas que no pasan marcadas -->
       <ng-container *ngIf="abierta === solicitud.Id">
@@ -73,13 +78,17 @@
           <ion-icon slot="start" name="open-outline"></ion-icon>
           Abrir el pedido {{ solicitud.PedidoCreado }}
         </ion-button>
+        <ion-button *ngIf="pedidoDeLaDuplicada(solicitud)" fill="outline" size="small" (click)="abrirPedidoDeLaDuplicada(solicitud)">
+          <ion-icon slot="start" name="open-outline"></ion-icon>
+          Abrir el pedido {{ pedidoDeLaDuplicada(solicitud) }}
+        </ion-button>
         <ion-button *ngIf="puedeAutorizarEsta(solicitud)" color="success" size="small" [disabled]="ocupado" (click)="autorizar(solicitud)">
           <ion-icon slot="start" name="checkmark-circle-outline"></ion-icon>
           Autorizar y crear el pedido
         </ion-button>
         <ion-button *ngIf="puedeAutorizarEsta(solicitud)" color="danger" fill="outline" size="small" [disabled]="ocupado" (click)="denegar(solicitud)">
           <ion-icon slot="start" name="close-circle-outline"></ion-icon>
-          Denegar
+          {{ esPosibleDuplicada(solicitud) ? 'Denegar: es duplicada' : 'Denegar' }}
         </ion-button>
         <ion-button *ngIf="puedeAnular(solicitud)" color="danger" fill="outline" size="small" [disabled]="ocupado" (click)="anular(solicitud)">
           <ion-icon slot="start" name="trash-outline"></ion-icon>

@@ -1,6 +1,7 @@
 import { HttpClient, HttpParams, HttpHeaders } from '@angular/common/http';
 import { Injectable } from '@angular/core';
 import { OrigenCliente } from 'src/app/models/origen-cliente.model';
+import { PasarPedidosCambioFiscalPeticion, PasarPedidosCambioFiscalRespuesta, PreviaCambioFiscal } from 'src/app/models/cambio-fiscal.model';
 import { CacheService } from '../../services/cache.service';
 import { Observable, of } from 'rxjs';
 import { map, catchError } from 'rxjs/operators';
@@ -147,6 +148,30 @@ export class ClienteService {
 
     this.cache.clearGroup("clientes");
     return this.http.post(this._baseUrl, JSON.stringify(cliente), { headers: headers });
+  }
+
+  /**
+   * NestoApp#300 (NestoAPI#876): lo que cambiaría por bloque y los pedidos pendientes del cliente anterior. Solo lectura.
+   * 403 si no es su vendedor (ni su jefe de equipo); 409 NO_ES_CAMBIO_FISCAL si no son el mismo cliente con otra forma fiscal.
+   */
+  public leerPreviaCambioFiscal(empresa: string, clienteAnterior: string, clienteNuevo: string): Observable<PreviaCambioFiscal> {
+    const params = new HttpParams()
+      .set('empresa', (empresa || Configuracion.EMPRESA_POR_DEFECTO).toString().trim())
+      .set('clienteAnterior', (clienteAnterior || '').toString().trim())
+      .set('clienteNuevo', (clienteNuevo || '').toString().trim());
+    return this.http.get<PreviaCambioFiscal>(this._baseUrl + '/CambioFiscal/Previa', { params });
+  }
+
+  /**
+   * NestoApp#300 (NestoAPI#876): pasa al cliente nuevo los pedidos pendientes del anterior. Con `ensayo` (lo que hace la
+   * API por defecto) no toca nada: dice qué cambiaría en cada uno. Al pasarlos de verdad cambian pedidos y clientes.
+   */
+  public pasarPedidosCambioFiscal(peticion: PasarPedidosCambioFiscalPeticion, ensayo: boolean): Observable<PasarPedidosCambioFiscalRespuesta> {
+    const params = new HttpParams().set('ensayo', ensayo ? 'true' : 'false');
+    if (!ensayo) {
+      this.cache.clearGroup("clientes");
+    }
+    return this.http.post<PasarPedidosCambioFiscalRespuesta>(this._baseUrl + '/CambioFiscal/PasarPedidos', peticion, { params });
   }
 
   leerClienteCrear(empresa: string, cliente: string, contacto: string): Observable<any> {

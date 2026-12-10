@@ -56,3 +56,15 @@
 ion-img {
   padding: 8px;
 }
+
+/* NestoApp#307: motivo del descuento, discreto bajo los campos */
+.motivo-descuento {
+  margin: 6px 0 0;
+  text-align: right;
+
+  ion-badge {
+    font-weight: normal;
+    font-size: 0.75rem;
+    white-space: normal;
+  }
+}

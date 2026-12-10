@@ -33,6 +33,20 @@ describe('EventoComponent (#247)', () => {
     expect(componente.modalidades.map(componente.textoModalidad)).toEqual(['Con cupón de productos: 100 €', 'Sin cupón: 60 €']);
   });
 
+  it('#301: «Copiar datos de transferencia» solo en una reserva pendiente de pago', async () => {
+    const datosTransferencia = { ofrecer: jasmine.createSpy('ofrecer').and.returnValue(Promise.resolve(true)) };
+    componente = new EventoComponent({ queryParams: params } as any, servicio, { logEvent: () => { } } as any, null, datosTransferencia as any);
+
+    expect(componente.hayDatosTransferencia({ Id: 9, Estado: 'Reservada' } as any)).toBeTrue();
+    await componente.copiarDatosTransferencia({ Id: 9, Estado: 'Reservada' } as any);
+    expect(datosTransferencia.ofrecer).toHaveBeenCalledWith(9);
+
+    datosTransferencia.ofrecer.calls.reset();
+    await componente.copiarDatosTransferencia({ Id: 10, Estado: 'Pagada' } as any);
+    await componente.copiarDatosTransferencia({ Id: 11, Estado: 'Reservada', EsDeMisClientes: false } as any);
+    expect(datosTransferencia.ofrecer).not.toHaveBeenCalled();
+  });
+
   it('si el evento ya no existe lo dice', () => {
     servicio.leerEvento.and.returnValue(of(null));
     params.next({ id: '99' });

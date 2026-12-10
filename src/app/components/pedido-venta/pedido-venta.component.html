@@ -3,7 +3,8 @@
     <ion-buttons slot="start">
       <ion-back-button></ion-back-button>
     </ion-buttons>
-    <ion-title>Pedido Venta</ion-title>
+    <!-- NestoApp#298: una nota de entrega (o de recogida) lo dice en el título, se esté en la pestaña que se esté -->
+    <ion-title>{{ textoNota || 'Pedido Venta' }}</ion-title>
     <ion-buttons slot="end">
         <ion-button (click)="modificarPedido()">
             <ion-icon name="save"></ion-icon>
@@ -24,11 +25,20 @@
 </ion-header>
 
 <ion-content>
+  <!-- NestoApp#296: otro ha cambiado el pedido (o Almacén ha sacado el picking) desde que se abrió: recargar antes de guardar -->
+  <ion-item *ngIf="pedido && avisoPedidoCambiado" color="warning" lines="none" button="true" detail="false" (click)="recargarPorAviso()">
+      <ion-icon slot="start" name="refresh-circle-outline"></ion-icon>
+      <ion-label class="ion-text-wrap">
+          {{ avisoPedidoCambiado }}
+          <p>Toque aquí para recargarlo conservando sus cambios.</p>
+      </ion-label>
+  </ion-item>
   <div [ngSwitch]="segmentoPedido" *ngIf="pedido">
       <div *ngSwitchCase="'cabecera'">
           <ion-list>
               <ion-item>
                   <ion-label>Pedido {{pedido.numero}}</ion-label>
+                  <ion-badge slot="end" color="tertiary" *ngIf="textoNota">{{ textoNota }}</ion-badge>
               </ion-item>
               <ion-item>
                   <ion-label>{{pedido.usuario}}</ion-label>
@@ -120,7 +130,7 @@
               </ion-item>
               <ion-item *ngIf="pedido.notaEntrega">
                   <ion-label class="ion-text-wrap">
-                      <strong>Nota de entrega</strong>
+                      <strong>{{ textoNota || 'Nota de entrega' }}</strong>
                       <!-- NestoApp#197: la que crea la API con lo pendiente de un pedido facturado entero -->
                       <p *ngIf="pedido.pedidoOrigen">Lo pendiente del pedido <a href="javascript:void(0)" (click)="abrirPedidoOrigen()">{{pedido.pedidoOrigen}}</a><span *ngIf="pedido.albaranOrigen"> (albarán {{pedido.albaranOrigen}})</span>, que ya está facturado</p>
                   </ion-label>
@@ -154,8 +164,14 @@
                   <ion-label>Entrega</ion-label>
                   <ion-select aria-label="Entrega" interface="action-sheet" [cancelText]="'Cancelar'" slot="end"
                       [value]="modoServicioPedido" [disabled]="estaRetenido" (ionChange)="cambiarModoServicio($event.detail.value)">
-                      <ion-select-option *ngFor="let modo of listaModosServicioSelector" [value]="modo.codigo" [disabled]="modo.codigo === 5">{{ modo.nombre }}</ion-select-option>
+                      <ion-select-option *ngFor="let modo of listaModosServicioSelector" [value]="modo.codigo" [disabled]="!esModoServicioElegible(modo.codigo)">{{ modo.nombre }}</ion-select-option>
                   </ion-select>
+              </ion-item>
+              <!-- NestoApp#295: los modos que la API no deja elegir, con su motivo -->
+              <ion-item lines="none" *ngIf="!estaRetenido && modosServicioNoPermitidos.length > 0">
+                  <ion-label class="ion-text-wrap" color="medium" style="font-size: 0.85em;">
+                      <p *ngFor="let modo of modosServicioNoPermitidos">No disponible «{{ modo.Nombre }}»<span *ngIf="modo.Motivo">: {{ modo.Motivo }}</span></p>
+                  </ion-label>
               </ion-item>
               <!-- NestoApp#287: con «Junto con lo pendiente del cliente», con qué se va a juntar -->
               <ion-item lines="none" *ngIf="explicacionJuntoConLoPendiente">
@@ -216,6 +232,13 @@
               <ion-item>
                   <ion-button expand="block" color="warning" *ngIf="puedePasarAPresupuesto()" (click)="pasarAPresupuesto()">Pasar a presupuesto</ion-button>
               </ion-item>
+              <!-- NestoApp#305 (sugerencia 1283): borrar el pedido. La API dice si se puede y, si no, por qué -->
+              <ion-item *ngIf="puedeBorrarPedido" lines="none">
+                  <ion-button expand="block" fill="outline" color="danger" (click)="borrarPedido()" globoAncla="pedido-venta.BorrarPedido">
+                      <ion-icon slot="start" name="trash-outline"></ion-icon>
+                      Borrar pedido
+                  </ion-button>
+              </ion-item>
           </ion-list>
           <!-- NestoApp#223 (Nesto#522): fotos del packing de cada bulto (Ariadna) -->
     <ion-list *ngIf="bultos.length > 0" class="bultos-pedido">
@@ -258,6 +281,8 @@
                             <ion-col width-20 style="text-align:center"><p>{{linea.SumaDescuentos | percent}}</p></ion-col>
                             <ion-col width-25 style="text-align:right"><p>{{linea.BaseImponible | currency:'EUR'}}</p></ion-col>
                         </ion-row>
+                        <!-- NestoApp#304: los portes son de solo lectura -->
+                        <ion-badge color="medium" *ngIf="esLineaDePortes(linea)">Portes: no se modifican</ion-badge>
                         <ion-badge color="light" *ngIf="linea.estado == -3">Presupuesto</ion-badge>
                         <ion-badge color="danger" *ngIf="linea.estado == -1">Pendiente</ion-badge>
                         <ion-badge color="success" *ngIf="linea.estado == 1 && linea.picking > 0">Picking</ion-badge>

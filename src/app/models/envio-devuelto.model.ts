@@ -42,6 +42,10 @@ export interface EnvioDevuelto {
   FechaDecision?: string | null;
   /** NestoAPI#870: la caja ya ha vuelto al almacén. */
   HaVuelto?: boolean;
+  /** NestoApp#308 (sugerencia 1552): Logística ha marcado «Solicitada devolución a origen» en un incidentado. */
+  Vuelve?: boolean;
+  FechaVuelve?: string | null;
+  UsuarioVuelve?: string | null;
   /** NestoAPI#870: se decidió reenviar pero la caja aún no ha vuelto: el reenvío no puede salir todavía. */
   ReenvioEsperandoCaja?: boolean;
   /** NestoApp#290 (sugerencia 1329): no queda nada por hacer con él. Lo calcula la API; una anterior no lo manda. */
@@ -78,6 +82,20 @@ export function estaDecidido(envio: EnvioDevuelto | null | undefined): boolean {
   const decision = (envio?.Decision || 'SinDecidir').toString();
   return decision !== 'SinDecidir';
 }
+
+/**
+ * NestoApp#308: un incidentado (3) sin «Solicitada devolución a origen» y cuya caja no ha vuelto sigue en reparto: todavía
+ * no hay nada que decidir (Logística dirá si vuelve). La API ya no los manda en Devueltos; esto es por si llega alguno.
+ */
+export function sigueEnRepartoConIncidencia(envio: EnvioDevuelto | null | undefined): boolean {
+  return !!envio && +envio.Estado === ESTADO_ENVIO_INCIDENCIA && envio.Vuelve !== true && envio.HaVuelto !== true && !estaDecidido(envio);
+}
+
+export const TEXTO_SIGUE_EN_REPARTO = 'Este envío sigue en reparto con incidencia. Logística decidirá si vuelve; ' +
+  'hasta entonces no hay que decir si se vuelve a enviar o se abona. Si el cliente necesita otra cosa, hable con Logística.';
+
+/** NestoApp#308: el 409 de Reenviar/Abonar sobre un incidentado sin devolución solicitada. */
+export const CODIGO_DEVOLUCION_NO_SOLICITADA = 'DEVOLUCION_NO_SOLICITADA';
 
 /** NestoApp#290: resuelto = la API dice que ya no queda nada por hacer (la caja ha vuelto, hay decisión y, si se reenvía, ya está tramitado). */
 export function estaResuelto(envio: EnvioDevuelto | null | undefined): boolean {
@@ -127,7 +145,8 @@ export function esEnvioDevueltoOIncidentado(estado: number | null | undefined): 
 
 /** NestoApp#273: los del vendedor (sin vendedor, todos) que siguen esperando respuesta. */
 export function enviosDevueltosSinContestar(envios: EnvioDevuelto[] | null | undefined, vendedor: string | null): EnvioDevuelto[] {
-  return enviosDevueltosVisibles(envios, vendedor, true).filter(e => !estaDecidido(e));
+  // NestoApp#308: lo que sigue en reparto no espera respuesta del vendedor.
+  return enviosDevueltosVisibles(envios, vendedor, true).filter(e => !estaDecidido(e) && !sigueEnRepartoConIncidencia(e));
 }
 
 /** «Tiene 1 envío devuelto sin contestar» / «Tiene 3 envíos devueltos sin contestar»; '' si no hay ninguno. */

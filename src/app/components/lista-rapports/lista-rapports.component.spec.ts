@@ -1,7 +1,7 @@
 import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
-import { IonicModule, LoadingController } from '@ionic/angular';
+import { AlertController, IonicModule, LoadingController } from '@ionic/angular';
 import { RouterTestingModule } from '@angular/router/testing';
 import { Usuario } from 'src/app/models/Usuario';
 import { Geolocation } from '../../services/geolocation.service';
@@ -267,5 +267,93 @@ describe('ListaRapportsComponent: vendedores visibles y cheques regalo (#219 / #
     component.abrirRapportCheque({ Cliente: '37320', Contacto: '0' } as any, 'W');
 
     expect(component.annadirRapport).toHaveBeenCalledWith({ Cliente: '37320', Contacto: '0' }, 'W');
+  });
+});
+
+/** Sugerencia 1539 (Nesto 01/12/26): cupones de evento sin gastar en «Llamar». */
+describe('ListaRapportsComponent: cupones sin gastar (sugerencia 1539)', () => {
+  let component: ListaRapportsComponent;
+  let servicio: ListaRapportsService;
+
+  const cupon: any = { Id: 1, Cliente: '15191', Contacto: '0', Nombre: 'CENTRO X', Estado: 'Pendiente', AunNoVale: false, Importe: 20, PedidoMinimo: 100, Caducidad: '2026-12-20T00:00:00', DiasParaCaducar: 10, Telefono: '916000000/600000000' };
+  const resumen: any = { Vendedores: [{ Vendedor: 'ASH', Nombre: 'Alberto', Emitidos: 3, Usados: 1, Pendientes: 2, Caducados: 0, ImportePendiente: 40 }], Total: { Vendedor: null, Nombre: 'Total', Emitidos: 3, Usados: 1, Pendientes: 2, Caducados: 0, ImportePendiente: 40 } };
+
+  beforeEach(waitForAsync(() => {
+    TestBed.configureTestingModule({
+      declarations: [ListaRapportsComponent],
+      schemas: [CUSTOM_ELEMENTS_SCHEMA],
+      imports: [IonicModule.forRoot(), RouterTestingModule],
+      providers: [
+        Usuario,
+        { provide: CacheService, useValue: { setDefaultTTL: () => { }, loadFromObservable: (k, obs) => obs } },
+        { provide: Geolocation, useValue: {} },
+        { provide: FirebaseAnalytics, useValue: { logEvent: () => { } } },
+        { provide: VisorFicheros, useValue: { abrir: () => Promise.resolve() } },
+        { provide: LoadingController, useValue: { create: () => Promise.resolve({ present: () => Promise.resolve(), dismiss: () => Promise.resolve() }) } },
+        provideHttpClient(withInterceptorsFromDi()),
+        provideHttpClientTesting()
+      ]
+    }).compileComponents();
+    component = TestBed.createComponent(ListaRapportsComponent).componentInstance;
+    servicio = TestBed.inject(ListaRapportsService);
+    component.vendedorSeleccionado = 'ASH';
+    component.segmentoRapports = 'contactar';
+    spyOn(servicio, 'cargarSugerenciasContacto').and.returnValue(of(null));
+  }));
+
+  it('no se pide nada hasta abrir «Cupones»; al abrirla, los pendientes del vendedor y el resumen', async () => {
+    const pendientes = spyOn(servicio, 'cargarCuponesPendientes').and.returnValue(of([cupon]));
+    const elResumen = spyOn(servicio, 'cargarResumenCupones').and.returnValue(of(resumen));
+    expect(pendientes).not.toHaveBeenCalled();
+
+    component.cambiarVistaContactar('cupones');
+    await component.cargarCuponesPendientes();
+
+    expect(component.vistaContactar).toBe('cupones');
+    expect(pendientes).toHaveBeenCalledWith('ASH');
+    expect(elResumen).toHaveBeenCalled();
+    expect(component.cuponesPendientes).toEqual([cupon]);
+    expect(component.mensajeCupones).toBe('');
+  });
+
+  it('sin cupones pendientes lo dice', async () => {
+    spyOn(servicio, 'cargarCuponesPendientes').and.returnValue(of([]));
+
+    await component.cargarCuponesPendientes();
+
+    expect(component.mensajeCupones).toBe('No hay ningún cupón pendiente de usar.');
+  });
+
+  [403, 404, 500].forEach(status => {
+    it(`con un ${status} la pestaña se queda vacía con su texto, sin ventana de error`, async () => {
+      spyOn(servicio, 'cargarCuponesPendientes').and.returnValue(throwError(() => ({ status })));
+      spyOn(servicio, 'cargarResumenCupones').and.returnValue(throwError(() => ({ status })));
+      const alertas = spyOn(TestBed.inject(AlertController), 'create');
+
+      await component.cargarCupones();
+      await component.cargarResumenCupones();
+
+      expect(component.cuponesPendientes).toEqual([]);
+      expect(component.resumenCupones).toBeNull();
+      expect(component.mensajeCupones).toBe('Los cupones no están disponibles en este momento.');
+      expect(alertas).not.toHaveBeenCalled();
+    });
+  });
+
+  it('al cambiar de vendedor con «Cupones» abierta se piden los suyos', () => {
+    const pendientes = spyOn(servicio, 'cargarCuponesPendientes').and.returnValue(of([]));
+    component.vistaContactar = 'cupones';
+
+    component.seleccionarVendedor('JGP');
+
+    expect(pendientes).toHaveBeenCalledWith('JGP');
+  });
+
+  it('llamar o WhatsApp abre el rapport nuevo de ese cliente', () => {
+    const rapport = spyOn(component, 'annadirRapport');
+
+    component.abrirRapportCupon(cupon, 'W');
+
+    expect(rapport).toHaveBeenCalledWith({ Cliente: '15191', Contacto: '0' }, 'W');
   });
 });

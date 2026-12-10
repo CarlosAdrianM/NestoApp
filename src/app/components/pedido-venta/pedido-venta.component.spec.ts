@@ -1,7 +1,7 @@
 import { ComponentFixture, TestBed, fakeAsync, tick, waitForAsync } from '@angular/core/testing';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
-import { ActionSheetController, AlertController, IonicModule, LoadingController, ModalController, ToastController } from '@ionic/angular';
+import { ActionSheetController, AlertController, IonicModule, LoadingController, ModalController, NavController, ToastController } from '@ionic/angular';
 import { RouterTestingModule } from '@angular/router/testing';
 import { Usuario } from 'src/app/models/Usuario';
 import { FirebaseAnalytics } from '../../services/firebase-analytics.service';
@@ -16,6 +16,8 @@ import { EnvioWhatsAppService } from 'src/app/services/envio-whatsapp.service';
 import { PagoAPlazosService } from 'src/app/services/pago-a-plazos.service';
 import { CampanaSoloEnStockService } from 'src/app/services/campana-solo-en-stock.service';
 import { DondeEstaLoQueFaltaService } from 'src/app/services/donde-esta-lo-que-falta.service';
+import { VersionPedidoService } from 'src/app/services/version-pedido.service';
+import { Events } from 'src/app/services/events.service';
 
 describe('PedidoVentaComponent', () => {
   let component: PedidoVentaComponent;
@@ -1572,5 +1574,357 @@ describe('PedidoVentaComponent: enviar por WhatsApp (#261)', () => {
       component.pedido = null as any;
       expect(component.tieneRecogeEnTienda).toBeFalse();
     });
+  });
+});
+
+describe('PedidoVentaComponent: tanda 2.31 (#295 / #296 / #304 / #305)', () => {
+  let component: PedidoVentaComponent;
+  let servicio: any;
+  let plantilla: any;
+  let version: any;
+  let nav: any;
+  let eventos: any;
+  let alertas: any[];
+  let toasts: any[];
+
+  const linea = (extra: any = {}) => ({ id: 1, estado: -1, picking: 0, tipoLinea: 1, Producto: 'A', Cantidad: 1, almacen: 'ALG', fechaEntrega: '2026-12-11T00:00:00', ...extra });
+  const pedidoBase = (extra: any = {}) => ({
+    empresa: '1', numero: 932043, cliente: '15191', contacto: '0', contactoCobro: '0', formaPago: 'TRN', ccc: null,
+    plazosPago: 'CONTADO', periodoFacturacion: 'NRM', notaEntrega: false, iva: 'G21', vendedor: 'NV',
+    mantenerJunto: false, modoFacturacion: 1, modoServicio: 3, servirJunto: false, retencion: null, Version: 'v1',
+    UltimaModificacion: '2026-12-10T10:00:00', Lineas: [linea()], ...extra
+  });
+  const opcionesCon = (modos: any[]) => ({
+    Servicio: { Modo: 3, Nombre: '', LineasVerdes: 0, LineasRosas: 0, LineasRojas: 0, Motivo: '', Modos: modos },
+    Facturacion: { Modo: 1, Nombre: 'Por entregas', Motivo: '', ModosPermitidos: [1, 2, 3], Modos: [], Visible: true, MotivoOculta: null },
+    ServirPendienteAlHaberStock: { Visible: false, Valor: true, Motivo: null }
+  });
+  const modo6 = { Modo: 6, Nombre: 'Junto con lo pendiente del cliente', Permitido: true, Motivo: null, Explicacion: 'Saldrá junto con el pedido 1.' };
+  const ultimaAlerta = () => alertas[alertas.length - 1];
+  const pulsar = async (alerta: any, texto: string) => {
+    const boton = alerta.buttons.find((b: any) => b.text === texto);
+    if (boton?.handler) { await boton.handler(); }
+  };
+  const cargar = (pedido: any = pedidoBase()) => {
+    servicio.cargarPedido.and.returnValue(of(pedido));
+    component.cargarPedido('1', 932043);
+    tick();
+  };
+
+  beforeEach(waitForAsync(() => {
+    alertas = [];
+    toasts = [];
+    servicio = {
+      cargarPedido: jasmine.createSpy('cargarPedido').and.returnValue(of(pedidoBase())),
+      cargarFechaEntregaAgencia: () => of(null),
+      cargarBultos: () => of([]),
+      cargarEnlacesSeguimiento: () => of([]),
+      cargarParametrosIva: () => of([]),
+      modificarPedido: jasmine.createSpy('modificarPedido').and.returnValue(of({})),
+      leerRetenidosPorFalta: () => of([]),
+      borrarPedido: jasmine.createSpy('borrarPedido').and.returnValue(of(null))
+    };
+    plantilla = {
+      opcionesModos: jasmine.createSpy('opcionesModos').and.returnValue(of(opcionesCon([]))),
+      modoFacturacionSugerido: jasmine.createSpy('modoFacturacionSugerido').and.returnValue(of(null))
+    };
+    version = { leer: jasmine.createSpy('leer').and.returnValue(of({ Version: 'v1', HuellaContenido: 'h1', Pickings: [] })) };
+    nav = { pop: jasmine.createSpy('pop'), navigateForward: jasmine.createSpy('navigateForward') }; // nunca un pop real en Karma
+    eventos = { publish: jasmine.createSpy('publish'), subscribe: () => ({ unsubscribe: () => { } }) };
+    const usuario = new Usuario();
+    usuario.nombre = 'Carlos';
+    TestBed.configureTestingModule({
+      declarations: [PedidoVentaComponent],
+      schemas: [CUSTOM_ELEMENTS_SCHEMA],
+      imports: [IonicModule.forRoot(), RouterTestingModule],
+      providers: [
+        { provide: Usuario, useValue: usuario },
+        { provide: FirebaseAnalytics, useValue: { logEvent: () => { } } },
+        { provide: PedidoVentaService, useValue: servicio },
+        { provide: PlantillaVentaService, useValue: plantilla },
+        { provide: PagoAPlazosService, useValue: { estado: () => of(null), disponible: () => of(null) } },
+        { provide: CampanaSoloEnStockService, useValue: { consultar: () => of({ HayAviso: false }) } },
+        { provide: DondeEstaLoQueFaltaService, useValue: { leer: () => of(null) } },
+        { provide: VersionPedidoService, useValue: version },
+        { provide: NavController, useValue: nav },
+        { provide: Events, useValue: eventos },
+        { provide: AlertController, useValue: { create: (o: any) => { alertas.push(o); return Promise.resolve({ present: () => Promise.resolve(), onDidDismiss: () => Promise.resolve({}) }); } } },
+        { provide: LoadingController, useValue: { create: () => Promise.resolve({ present: () => Promise.resolve(), dismiss: () => Promise.resolve() }) } },
+        { provide: ToastController, useValue: { create: (o: any) => { toasts.push(o); return Promise.resolve({ present: () => Promise.resolve() }); } } },
+        provideHttpClient(withInterceptorsFromDi()),
+        provideHttpClientTesting()
+      ]
+    }).compileComponents();
+    component = TestBed.createComponent(PedidoVentaComponent).componentInstance;
+  }));
+
+  describe('modo 6 en pedidos solo de tienda y modos no permitidos (#295)', () => {
+    it('con todas las líneas pendientes en ALC o REI no se ofrece el 6 aunque la API (sin líneas) lo traiga', fakeAsync(() => {
+      plantilla.opcionesModos.and.returnValue(of(opcionesCon([modo6])));
+      cargar(pedidoBase({ Lineas: [linea({ almacen: 'ALC' }), linea({ id: 2, almacen: 'REI ' }), linea({ id: 3, almacen: 'ALG', estado: 4 })] }));
+      expect(component.listaModosServicioSelector.some(m => m.codigo === 6)).toBeFalse();
+    }));
+
+    it('con alguna línea pendiente de Algete sí se ofrece', fakeAsync(() => {
+      plantilla.opcionesModos.and.returnValue(of(opcionesCon([modo6])));
+      cargar(pedidoBase({ Lineas: [linea({ almacen: 'ALC' }), linea({ id: 2, almacen: 'ALG' })] }));
+      expect(component.listaModosServicioSelector.some(m => m.codigo === 6)).toBeTrue();
+    }));
+
+    it('un pedido de tienda que ya está en 6 lo sigue enseñando', fakeAsync(() => {
+      cargar(pedidoBase({ modoServicio: 6, servirJunto: true, Lineas: [linea({ almacen: 'ALC' })] }));
+      expect(component.listaModosServicioSelector.some(m => m.codigo === 6)).toBeTrue();
+    }));
+
+    it('los modos que la API marca como no permitidos salen deshabilitados, con su motivo; el del pedido nunca', fakeAsync(() => {
+      plantilla.opcionesModos.and.returnValue(of(opcionesCon([
+        { Modo: 1, Nombre: 'Todo junto', Permitido: false, Motivo: 'Hay productos sin stock.' },
+        { Modo: 3, Nombre: 'Lo que haya', Permitido: false, Motivo: 'No aplica.' }])));
+      cargar();
+      expect(component.esModoServicioElegible(1)).toBeFalse();
+      expect(component.esModoServicioElegible(2)).toBeTrue(); // la API no lo menciona
+      expect(component.esModoServicioElegible(3)).toBeTrue(); // es el que tiene
+      expect(component.esModoServicioElegible(5)).toBeFalse();
+      expect(component.modosServicioNoPermitidos.map(m => m.Motivo)).toEqual(['Hay productos sin stock.']);
+    }));
+  });
+
+  describe('aviso antes de guardar de que otro lo ha cambiado (#296)', () => {
+    it('al cargar guarda la huella y no avisa', fakeAsync(() => {
+      cargar();
+      expect(version.leer).toHaveBeenCalledWith('1', 932043);
+      expect(component.avisoPedidoCambiado).toBeNull();
+    }));
+
+    it('si al comprobar la versión es otra, pone el aviso con quién y cuándo', fakeAsync(() => {
+      cargar();
+      version.leer.and.returnValue(of({ Version: 'v2', HuellaContenido: 'h2', Pickings: [], Usuario: 'NUEVAVISION\\Aida', Fecha: '2026-12-10T15:14:00' }));
+      component.comprobarVersion();
+      tick();
+      expect(component.avisoPedidoCambiado).toBe('Aida ha modificado este pedido a las 15:14. Recárguelo antes de guardar.');
+    }));
+
+    it('con la misma huella dice que Almacén ha sacado el picking', fakeAsync(() => {
+      cargar();
+      version.leer.and.returnValue(of({ Version: 'v2', HuellaContenido: 'h1', Pickings: [70123], Usuario: 'Aida', Fecha: '2026-12-10T09:00:00' }));
+      component.comprobarVersion();
+      tick();
+      expect(component.avisoPedidoCambiado).toBe('Almacén ha sacado el picking 70123 de este pedido. Recárguelo antes de guardar.');
+    }));
+
+    it('si la API no contesta (null) no avisa', fakeAsync(() => {
+      cargar();
+      version.leer.and.returnValue(of(null));
+      component.comprobarVersion();
+      tick();
+      expect(component.avisoPedidoCambiado).toBeNull();
+    }));
+
+    // Nesto 6bd62ed3 (Carlos 04/12/26, «yo no he modificado nada»)
+    it('si el último cambio con nombre ya estaba en lo cargado, ni la banda ni las preguntas nombran a nadie', fakeAsync(() => {
+      cargar();
+      version.leer.and.returnValue(of({ Version: 'v2', HuellaContenido: 'h2', Pickings: [], Usuario: 'NUEVAVISION\\Aida', Fecha: '2026-12-10T09:00:00' }));
+      component.comprobarVersion();
+      tick();
+      expect(component.avisoPedidoCambiado).toBe('Este pedido ha cambiado desde que usted lo abrió. Recárguelo antes de guardar.');
+      expect(component['usuarioQueLoCambio']).toBeNull();
+    }));
+
+    it('un cambio posterior del propio usuario es «Usted mismo…» y en las preguntas no se le nombra como otro', fakeAsync(() => {
+      cargar();
+      version.leer.and.returnValue(of({ Version: 'v2', HuellaContenido: 'h2', Pickings: [], Usuario: 'NUEVAVISION\\Carlos', Fecha: '2026-12-10T15:14:00' }));
+      component.comprobarVersion();
+      tick();
+      expect(component.avisoPedidoCambiado)
+        .toBe('Usted mismo ha modificado este pedido a las 15:14 desde otra ventana o con otra acción. Recárguelo antes de guardar.');
+      expect(component['usuarioQueLoCambio']).toBeNull();
+    }));
+
+    it('un cambio posterior de otro sí lleva su nombre a las preguntas', fakeAsync(() => {
+      cargar();
+      version.leer.and.returnValue(of({ Version: 'v2', HuellaContenido: 'h2', Pickings: [], Usuario: 'NUEVAVISION\\Aida', Fecha: '2026-12-10T15:14:00' }));
+      component.comprobarVersion();
+      tick();
+      expect(component['usuarioQueLoCambio']).toBe('Aida');
+    }));
+
+    it('tras una acción propia que no recarga el pedido, la versión nueva con el mismo contenido se adopta sin avisar', fakeAsync(() => {
+      cargar();
+      version.leer.and.returnValue(of({ Version: 'v2', HuellaContenido: 'h1', Pickings: [], Usuario: 'NUEVAVISION\\Carlos', Fecha: '2026-12-10T15:14:00' }));
+      component.ponerVersionAlDiaTrasAccionPropia();
+      tick();
+      expect(component.avisoPedidoCambiado).toBeNull();
+      expect(component.pedido.Version).toBe('v2');
+      expect(component.pedido.UltimaModificacion).toBe('2026-12-10T15:14:00');
+    }));
+
+    it('tras una acción propia, si además ha cambiado el contenido o hay un picking nuevo, avisa como siempre y no adopta', fakeAsync(() => {
+      cargar();
+      version.leer.and.returnValue(of({ Version: 'v2', HuellaContenido: 'h1', Pickings: [70123] }));
+      component.ponerVersionAlDiaTrasAccionPropia();
+      tick();
+      expect(component.pedido.Version).toBe('v1');
+      expect(component.avisoPedidoCambiado).toBe('Almacén ha sacado el picking 70123 de este pedido. Recárguelo antes de guardar.');
+    }));
+
+    it('«Guardar» con el aviso puesto ofrece recargar en vez de confirmar el guardado', fakeAsync(() => {
+      cargar();
+      version.leer.and.returnValue(of({ Version: 'v2', HuellaContenido: 'h2', Usuario: 'Aida', Fecha: '2026-12-10T15:14:00' }));
+      component.comprobarVersion();
+      tick();
+
+      component.modificarPedido();
+      tick();
+
+      expect(ultimaAlerta().header).toBe('Pedido modificado');
+      expect(ultimaAlerta().message).toContain('Aida ha modificado este pedido a las 15:14.');
+      expect(ultimaAlerta().buttons.map((b: any) => b.text)).toContain('Recargar conservando mis cambios');
+      expect(servicio.modificarPedido).not.toHaveBeenCalled();
+    }));
+
+    it('si la versión cambia mientras confirma, «Sí» no manda el PUT', fakeAsync(async () => {
+      cargar();
+      component.modificarPedido(); // aquí la versión sigue siendo la misma
+      tick();
+      const confirmacion = ultimaAlerta();
+      expect(confirmacion.header).toBe('Confirmar');
+      component.avisoPedidoCambiado = 'Aida ha modificado este pedido a las 15:14. Recárguelo antes de guardar.';
+      await pulsar(confirmacion, 'Sí');
+      tick();
+      expect(servicio.modificarPedido).not.toHaveBeenCalled();
+      expect(ultimaAlerta().header).toBe('Pedido modificado');
+    }));
+
+    it('recargar quita el aviso y deja la versión nueva', fakeAsync(() => {
+      cargar();
+      component.avisoPedidoCambiado = 'x';
+      version.leer.and.returnValue(of({ Version: 'v2', HuellaContenido: 'h2', Pickings: [] }));
+      cargar(pedidoBase({ Version: 'v2' }));
+      expect(component.avisoPedidoCambiado).toBeNull();
+      expect(component.pedidoParaGuardar().Version).toBe('v2');
+    }));
+
+    it('el 409 con la misma huella habla del picking, no de una modificación', fakeAsync(async () => {
+      cargar();
+      servicio.modificarPedido.and.returnValue(throwError(() => ({
+        statusCode: 409,
+        apiError: { error: { code: 'PEDIDO_CAMBIADO', timestamp: '', message: 'El pedido 932043 lo ha modificado Aida a las 9:00 desde que usted lo abrió.',
+          details: { Version: 'v2', Usuario: 'Aida', Fecha: '2026-12-10T09:00:00', Pickings: [70123], HuellaContenido: 'h1' } } }
+      })));
+      const enviando = component.enviarModificacion(false);
+      tick();
+      await enviando;
+      tick();
+      expect(ultimaAlerta().header).toBe('Pedido modificado');
+      expect(ultimaAlerta().message).toContain('Almacén ha sacado el picking 70123 de este pedido.');
+      expect(ultimaAlerta().message).not.toContain('lo ha modificado Aida');
+    }));
+
+    it('«Pasar a presupuesto» con el 409 deja las líneas como estaban y ofrece recargar conservando', fakeAsync(async () => {
+      cargar();
+      servicio.modificarPedido.and.returnValue(throwError(() => ({
+        statusCode: 409,
+        apiError: { error: { code: 'PEDIDO_CAMBIADO', timestamp: '', message: 'El pedido 932043 lo ha modificado Aida a las 15:14 desde que usted lo abrió.', details: { Version: 'v2', Usuario: 'Aida' } } }
+      })));
+      component.pasarAPresupuesto();
+      tick();
+      await pulsar(ultimaAlerta(), 'Sí');
+      tick();
+
+      expect(component.pedido.Lineas[0].estado).toBe(-1);
+      expect(component.pedido.EsPresupuesto).toBeFalse();
+      expect(ultimaAlerta().header).toBe('Pedido modificado');
+      expect(ultimaAlerta().buttons.map((b: any) => b.text)).toContain('Recargar conservando mis cambios');
+      expect(servicio.cargarPedido).toHaveBeenCalledTimes(1); // no se ha recargado sin preguntar
+    }));
+  });
+
+  describe('la línea de portes es de solo lectura (#304)', () => {
+    const portes = () => linea({ id: 9, tipoLinea: 2, Producto: '62400002', texto: 'Portes', Cantidad: 1, PrecioUnitario: 5 });
+
+    it('no se abre: avisa y no navega', fakeAsync(() => {
+      cargar(pedidoBase({ Lineas: [linea(), portes()] }));
+      component.abrirLinea(component.pedido.Lineas[1]);
+      tick();
+      expect(nav.navigateForward).not.toHaveBeenCalled();
+      expect(toasts[0].message).toContain('Los portes los pone y los quita la aplicación');
+    }));
+
+    it('no se borra: ni pregunta ni la quita', fakeAsync(() => {
+      cargar(pedidoBase({ Lineas: [linea(), portes()] }));
+      component.borrarLinea(component.pedido.Lineas[1]);
+      tick();
+      expect(alertas.length).toBe(0);
+      expect(component.pedido.Lineas.length).toBe(2);
+      expect(component.pedidoParaGuardar().Lineas[1].Cantidad).toBe(1);
+    }));
+
+    it('una línea de producto se abre como siempre', fakeAsync(() => {
+      cargar(pedidoBase({ Lineas: [linea(), portes()] }));
+      component.abrirLinea(component.pedido.Lineas[0]);
+      expect(nav.navigateForward).toHaveBeenCalled();
+    }));
+
+    it('también reconoce la línea de portes que ha perdido el código (caso 932043)', fakeAsync(() => {
+      cargar(pedidoBase({ Lineas: [linea(), linea({ id: 9, tipoLinea: 2, Producto: '', texto: 'Portes', Cantidad: 0 })] }));
+      expect(component.esLineaDePortes(component.pedido.Lineas[1])).toBeTrue();
+      expect(component.esLineaDePortes(component.pedido.Lineas[0])).toBeFalse();
+    }));
+  });
+
+  describe('borrar el pedido (#305)', () => {
+    it('pide confirmación con el número y el cliente; «Cancelar» no borra', fakeAsync(async () => {
+      cargar();
+      component.borrarPedido();
+      tick();
+      expect(ultimaAlerta().message).toBe('¿Borrar el pedido 932043 del cliente 15191? No se puede deshacer.');
+      await pulsar(ultimaAlerta(), 'Cancelar');
+      tick();
+      expect(servicio.borrarPedido).not.toHaveBeenCalled();
+    }));
+
+    it('al confirmar lo borra, avisa a la lista y vuelve atrás', fakeAsync(async () => {
+      cargar();
+      component.borrarPedido();
+      tick();
+      await pulsar(ultimaAlerta(), 'Borrar');
+      tick();
+
+      expect(servicio.borrarPedido).toHaveBeenCalledWith('1', 932043, false);
+      expect(eventos.publish).toHaveBeenCalledWith('pedidoBorrado', { empresa: '1', numero: 932043 });
+      expect(nav.pop).toHaveBeenCalled();
+    }));
+
+    it('si la API no deja, enseña su mensaje tal cual y se queda en el pedido', fakeAsync(async () => {
+      cargar();
+      const motivo = 'El pedido 932043 no se puede borrar: tiene un prepago de 84,80 €. Devuélvalo o páselo a otro pedido antes.';
+      servicio.borrarPedido.and.returnValue(throwError(() => ({ statusCode: 409, apiError: { error: { code: 'PEDIDO_NO_SE_PUEDE_BORRAR', message: motivo, timestamp: '' } } })));
+      component.borrarPedido();
+      tick();
+      await pulsar(ultimaAlerta(), 'Borrar');
+      tick();
+
+      expect(ultimaAlerta().header).toBe('No se ha podido borrar el pedido');
+      expect(ultimaAlerta().message).toBe(motivo);
+      expect(nav.pop).not.toHaveBeenCalled();
+      expect(eventos.publish).not.toHaveBeenCalled();
+    }));
+
+    it('con inscripciones a eventos pregunta y, si acepta, repite anulándolas', fakeAsync(async () => {
+      cargar();
+      servicio.borrarPedido.and.returnValues(
+        throwError(() => ({ statusCode: 409, apiError: { error: { code: 'PEDIDO_JUSTIFICA_INSCRIPCIONES_EVENTO', message: 'El pedido 932043 justifica una inscripción por compra de: MASTERCLASS. Si lo borra, se anulará la inscripción y se avisará a la tienda del evento. ¿Quiere seguir?', timestamp: '' } } })),
+        of(null));
+      component.borrarPedido();
+      tick();
+      await pulsar(ultimaAlerta(), 'Borrar');
+      tick();
+      expect(ultimaAlerta().message).toContain('se anulará la inscripción y se avisará a la tienda del evento. ¿Quiere seguir?');
+      await pulsar(ultimaAlerta(), 'Borrar y anular');
+      tick();
+
+      expect(servicio.borrarPedido.calls.argsFor(1)).toEqual(['1', 932043, true]);
+      expect(nav.pop).toHaveBeenCalled();
+    }));
   });
 });

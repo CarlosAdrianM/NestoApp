@@ -36,6 +36,16 @@ export class ListaPedidosVentaService {
       return this.http.get(this._baseUrl, { params });
   }
 
+  /**
+   * Sugerencia 1557: los pedidos (también los ya servidos) de un cliente, por número, nombre o teléfono. A propósito NO lleva
+   * vendedor: el alcance lo decide la API con el token (un vendedor, solo los de su cartera y los que creó), y así la app no
+   * puede pedir los de otro.
+   */
+  public buscarEnTodos(texto: string): Observable<any[]> {
+      const params = new HttpParams().set('empresa', Configuracion.EMPRESA_POR_DEFECTO).set('texto', (texto || '').trim());
+      return this.http.get<any[]>(this._baseUrl + '/Buscar', { params });
+  }
+
   public async descargarPedido(empresa: string, pedido: number, mostrarImagenes: boolean = false): Promise<string> {
       const url = Configuracion.API_URL + "/Facturas?empresa=" + empresa.trim() + "&numeroFactura=" + pedido.toString().trim() + "&mostrarImagenes=" + mostrarImagenes;
       const nombreArchivo = pedido.toString().trim() + '.pdf';

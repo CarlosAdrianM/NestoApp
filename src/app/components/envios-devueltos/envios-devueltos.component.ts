@@ -3,7 +3,7 @@ import { NavController } from '@ionic/angular';
 import { Usuario } from 'src/app/models/Usuario';
 import { EnviosAgenciasService } from 'src/app/services/envios-agencias.service';
 import { FirebaseAnalytics } from 'src/app/services/firebase-analytics.service';
-import { EnvioDevuelto, enviosDevueltosVisibles, estaDecidido, estaResuelto, sinResueltos, textoEstadoEnvioDevuelto } from 'src/app/models/envio-devuelto.model';
+import { EnvioDevuelto, enviosDevueltosVisibles, estaDecidido, estaResuelto, sigueEnRepartoConIncidencia, sinResueltos, textoEstadoEnvioDevuelto } from 'src/app/models/envio-devuelto.model';
 
 /**
  * NestoApp#267 (NestoAPI#699): los envíos devueltos o con incidencia de los últimos 60 días, los del vendedor primero
@@ -25,6 +25,8 @@ export class EnviosDevueltosComponent {
   public readonly resuelto = estaResuelto;
   public readonly textoEstado = textoEstadoEnvioDevuelto;
   public readonly decidido = estaDecidido;
+  /** NestoApp#308: incidentado sin devolución solicitada: no está «sin decidir», sigue en reparto. */
+  public readonly enReparto = sigueEnRepartoConIncidencia;
 
   constructor(private servicio: EnviosAgenciasService, private usuario: Usuario, private nav: NavController, private firebaseAnalytics: FirebaseAnalytics) {
     this.soloMios = this.tieneVendedor;

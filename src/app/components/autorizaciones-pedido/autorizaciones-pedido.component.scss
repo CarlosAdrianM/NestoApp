@@ -8,3 +8,9 @@ ion-badge { margin-right: 6px; vertical-align: middle; }
 .linea.con-error { border-left: 4px solid var(--ion-color-danger); padding-left: 8px; }
 .linea .motivo-error { color: var(--ion-color-danger); font-size: 0.9em; }
 .botones { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+
+/* Incidencia 1556: petición posiblemente duplicada */
+ion-card.posible-duplicada { border-left: 4px solid var(--ion-color-warning); }
+.aviso-duplicada { display: flex; gap: 8px; align-items: flex-start; margin: 8px 0; padding: 8px; border-radius: 6px;
+  background: rgba(var(--ion-color-warning-rgb), 0.18); color: var(--ion-text-color); }
+.aviso-duplicada ion-icon { flex: 0 0 auto; font-size: 1.3em; color: var(--ion-color-warning-shade); }

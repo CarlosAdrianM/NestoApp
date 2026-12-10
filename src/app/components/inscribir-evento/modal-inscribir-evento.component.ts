@@ -3,8 +3,9 @@ import { AlertController, ModalController, ToastController } from '@ionic/angula
 import { firstValueFrom } from 'rxjs';
 import { FirebaseAnalytics } from 'src/app/services/firebase-analytics.service';
 import { ErrorHandlerService } from 'src/app/services/error-handler.service';
-import { Evento, FormaPagoInscripcion, InscripcionEvento, ModalidadEventoCurso, eventosInscribibles, modalidadesInscripcion, seGeneraEnlace, textoModalidadCurso, textoPlazas } from 'src/app/models/eventos.model';
+import { Evento, FormaPagoInscripcion, InscripcionEvento, ModalidadEventoCurso, eventosInscribibles, modalidadesInscripcion, seGeneraEnlace, sePuedenPedirDatosTransferencia, textoModalidadCurso, textoPlazas } from 'src/app/models/eventos.model';
 import { EventosService } from './eventos.service';
+import { DatosTransferenciaInscripcionService } from 'src/app/services/datos-transferencia-inscripcion.service';
 
 const esNoEncontrado = (error: any) => error?.status === 404 || error?.statusCode === 404;
 
@@ -102,6 +103,13 @@ const esNoEncontrado = (error: any) => error?.status === 404 || error?.statusCod
           <ion-button size="small" fill="outline" color="light" (click)="copiar(resultado.UrlPago)">Copiar</ion-button>
           <ion-button size="small" fill="outline" color="light" (click)="mandarPorWhatsApp(resultado)">WhatsApp</ion-button>
         </ion-card-content>
+        <!-- NestoApp#301: si va a pagar por transferencia, los datos listos para mandárselos -->
+        <ion-card-content *ngIf="hayDatosTransferencia(resultado)">
+          <ion-button size="small" fill="outline" color="light" (click)="copiarDatosTransferencia(resultado)">
+            <ion-icon slot="start" name="card-outline"></ion-icon>
+            Copiar datos de transferencia
+          </ion-button>
+        </ion-card-content>
       </ion-card>
 
       <ion-list *ngIf="inscripciones.length > 0">
@@ -113,6 +121,10 @@ const esNoEncontrado = (error: any) => error?.status === 404 || error?.statusCod
           </ion-label>
           <ion-button *ngIf="inscripcion.UrlPago" slot="end" fill="clear" (click)="copiar(inscripcion.UrlPago)" aria-label="Copiar el enlace de pago">
             <ion-icon slot="icon-only" name="copy-outline"></ion-icon>
+          </ion-button>
+          <ion-button *ngIf="hayDatosTransferencia(inscripcion)" slot="end" fill="clear" (click)="copiarDatosTransferencia(inscripcion)"
+            aria-label="Copiar datos de transferencia" title="Copiar datos de transferencia">
+            <ion-icon slot="icon-only" name="card-outline"></ion-icon>
           </ion-button>
         </ion-item>
       </ion-list>
@@ -143,6 +155,8 @@ export class ModalInscribirEventoComponent implements OnInit {
   public mensaje = '';
   public resultado: InscripcionEvento | null = null;
   public readonly textoPlazas = textoPlazas;
+  /** NestoApp#301: solo en una reserva pendiente de pago. */
+  public readonly hayDatosTransferencia = sePuedenPedirDatosTransferencia;
 
   constructor(
     private modalCtrl: ModalController,
@@ -150,8 +164,17 @@ export class ModalInscribirEventoComponent implements OnInit {
     private alertCtrl: AlertController,
     private toastCtrl: ToastController,
     private errorHandler: ErrorHandlerService,
-    private firebaseAnalytics: FirebaseAnalytics
+    private firebaseAnalytics: FirebaseAnalytics,
+    private datosTransferencia?: DatosTransferenciaInscripcionService
   ) { }
+
+  /** NestoApp#301 (NestoAPI#887): los datos de la transferencia de una reserva, para copiarlos o mandarlos. */
+  public async copiarDatosTransferencia(inscripcion: InscripcionEvento): Promise<void> {
+    if (!this.datosTransferencia || !sePuedenPedirDatosTransferencia(inscripcion)) {
+      return;
+    }
+    await this.datosTransferencia.ofrecer(inscripcion.Id);
+  }
 
   async ngOnInit(): Promise<void> {
     await Promise.all([this.cargarEventos(), this.cargarInscripciones()]);

@@ -159,6 +159,13 @@ describe('rutaDeNotificacion: avisos nuevos (#287, #290, #291, #280)', () => {
       .toBe('/cliente?empresa=1&cliente=15191&contacto=2');
   });
 
+  it('#297: con los Datos reales de NestoAPI#910 (codigo, importe, evento; contacto puede no venir) abre el cliente', () => {
+    expect(rutaDeNotificacion({ tipo: 'CuponAdelantadoSinAsistir', empresa: '1', cliente: '15191', contacto: '2', codigo: 'EV-ABC123', importe: '50', evento: '12' }))
+      .toBe('/cliente?empresa=1&cliente=15191&contacto=2');
+    expect(rutaDeNotificacion({ tipo: 'CuponAdelantadoSinAsistir', empresa: '1', cliente: '15191', codigo: 'EV-ABC123', importe: '50', evento: '12' }))
+      .toBe('/cliente?empresa=1&cliente=15191&contacto=0');
+  });
+
   it('autorización de pedido resuelta: autorizada abre el pedido creado; denegada, la solicitud', () => {
     expect(rutaDeNotificacion({ tipo: 'AutorizacionPedidoResuelta', id: '12', estado: 'Autorizada', empresa: '1', pedido: '931200' }))
       .toBe('/pedido-venta?empresa=1&numero=931200');

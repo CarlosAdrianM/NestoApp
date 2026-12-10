@@ -65,12 +65,16 @@ export class PedidoVenta {
     /** NestoApp#285 / NestoAPI#873: versión (opaca) del pedido tal como se leyó. Se devuelve en el PUT: si otro lo ha
      * guardado entre medias, la API contesta 409 PEDIDO_CAMBIADO sin guardar nada. Una API anterior no la manda. */
     public Version?: string | null;
+    /** NestoApp#296: hora del servidor del último cambio con nombre que ya trae este pedido. Se devuelve en el PUT. */
+    public UltimaModificacion?: string | null;
     /** NestoApp#293 / NestoAPI#889: solo de entrada. «QuitarDescuento» o «MantenerDescuento»; sin elección no se manda. */
     public CampanaSoloEnStock?: string | null;
     /** NestoApp#287: solo de entrada. «PedidoNuevo» o «PedirAlmacen» al añadir productos a un pedido en preparación. */
     public AmpliacionEnPreparacion?: string | null;
     public EsPresupuesto: boolean;
     public notaEntrega: boolean;
+    /** NestoApp#298 / NestoAPI#757: solo de lectura. En una nota, «Entrega» o «Recogida»; null si no es nota. El PUT lo ignora. */
+    public tipoNotaEntrega?: string | null;
     public usuario: string;
     public suPedido: string;
     public noCobrarComisionReembolso: boolean;

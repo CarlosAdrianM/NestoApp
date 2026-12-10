@@ -28,6 +28,7 @@
       <ion-card-content>
         <p>Cliente {{ envio.Cliente }}/{{ envio.Contacto }}<span *ngIf="envio.Pedido"> · <a class="enlace" (click)="abrirPedido()">Pedido {{ envio.Pedido }}</a></span></p>
         <p *ngIf="envio.DetalleEstado" class="motivo">Motivo de la agencia: {{ envio.DetalleEstado }}</p>
+        <p *ngIf="envio.Estado === 3 && envio.Vuelve">Logística ha solicitado su devolución a origen.</p>
         <p *ngIf="envio.Reembolso">Reembolso: {{ envio.Reembolso | currency:'EUR' }}</p>
       </ion-card-content>
     </ion-card>
@@ -38,7 +39,13 @@
       <ion-label class="ion-text-wrap">{{ textoDecision }}</ion-label>
     </ion-item>
 
-    <ng-container *ngIf="!decidido">
+    <!-- NestoApp#308: incidentado sin «Solicitada devolución a origen»: no hay nada que decidir todavía -->
+    <ion-item *ngIf="sigueEnReparto" lines="none" color="light">
+      <ion-icon slot="start" name="time-outline" color="warning"></ion-icon>
+      <ion-label class="ion-text-wrap">{{ textoSigueEnReparto }}</ion-label>
+    </ion-item>
+
+    <ng-container *ngIf="!decidido && !sigueEnReparto">
       <ion-item lines="none">
         <ion-label class="ion-text-wrap"><h2>¿El cliente lo sigue queriendo?</h2><p>Si es que sí, revise la dirección y los teléfonos antes de volver a enviarlo.</p></ion-label>
       </ion-item>

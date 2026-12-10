@@ -13,6 +13,7 @@ import { ModalResumenVentasComponent } from '../resumen-ventas/modal-resumen-ven
 import { Geolocation } from '../../services/geolocation.service';
 import { FirebaseAnalytics } from 'src/app/services/firebase-analytics.service';
 import { RitmoContactos, SugerenciaContacto, VendedorVisible, colorPrioridad, esProhibido, marcarAtendida, ordenarSugerenciasContacto, telefonoParaLlamar, vendedorVisibleParaContactar } from 'src/app/models/sugerencias-contacto.model';
+import { CuponPendiente, MENSAJE_CUPONES_NO_DISPONIBLES, MENSAJE_SIN_CUPONES_PENDIENTES, ResumenCupones, cuponAunNoVale, cuponCaducaPronto, textoImporteCupon, textoImportePendienteCupones, textoVigenciaCupon } from 'src/app/models/cupones-vendedor.model';
 import { ChequeRegaloPendiente, ResumenChequesRegalo, ResumenChequesVendedor, enlaceWhatsApp, textoDiasRestantesCheque, textoFacturaCheque, textoUltimoContactoCheque } from 'src/app/models/cheques-regalo-vendedor.model';
 import { VisorFicheros } from 'src/app/services/visor-ficheros.service';
 
@@ -293,6 +294,9 @@ export class ListaRapportsComponent extends SelectorBase {
           if (this.vistaContactar === 'cheques') {
               this.cargarChequesPendientes(); // #226
           }
+          if (this.vistaContactar === 'cupones') {
+              this.cargarCuponesPendientes(); // sugerencia 1539
+          }
           return;
       }
       this.cargarCodigosPostalesSinVisitar();
@@ -382,7 +386,7 @@ export class ListaRapportsComponent extends SelectorBase {
   // ---- NestoApp#226 (NestoAPI#593): cheques regalo por vendedor para la barrida telefónica ----
 
   /** «clientes» (las sugerencias de siempre) o «cheques». La pestaña de cheques solo sale con campaña en curso. */
-  public vistaContactar: 'clientes' | 'cheques' = 'clientes';
+  public vistaContactar: 'clientes' | 'cheques' | 'cupones' = 'clientes';
   public resumenCheques: ResumenChequesRegalo | null = null;
   public chequesPendientes: ChequeRegaloPendiente[] = [];
   public cargandoCheques = false;
@@ -405,10 +409,14 @@ export class ListaRapportsComponent extends SelectorBase {
   }
 
   public cambiarVistaContactar(vista: string): void {
-      this.vistaContactar = vista === 'cheques' ? 'cheques' : 'clientes';
+      this.vistaContactar = vista === 'cheques' ? 'cheques' : vista === 'cupones' ? 'cupones' : 'clientes';
       if (this.vistaContactar === 'cheques') {
           this.firebaseAnalytics.logEvent('rapport_cheques_regalo', { vendedor: this.vendedorSeleccionado });
           this.cargarChequesPendientes();
+      }
+      if (this.vistaContactar === 'cupones') {
+          this.firebaseAnalytics.logEvent('rapport_cupones', { vendedor: this.vendedorSeleccionado });
+          this.cargarCupones();
       }
   }
 
@@ -437,14 +445,14 @@ export class ListaRapportsComponent extends SelectorBase {
   }
 
   /** Tocar una fila del resumen cambia de vendedor (la del total no). */
-  public elegirVendedorResumen(fila: ResumenChequesVendedor): void {
+  public elegirVendedorResumen(fila: { Vendedor: string | null }): void {
       if (!fila?.Vendedor) {
           return;
       }
       this.seleccionarVendedor(fila.Vendedor.trim());
   }
 
-  public esVendedorSeleccionado(fila: ResumenChequesVendedor): boolean {
+  public esVendedorSeleccionado(fila: { Vendedor: string | null }): boolean {
       return (fila?.Vendedor || '').trim() === (this.vendedorSeleccionado || '').trim();
   }
 
@@ -465,6 +473,68 @@ export class ListaRapportsComponent extends SelectorBase {
       } finally {
           await loading.dismiss();
       }
+  }
+
+  // ---- Sugerencia 1539 (Nesto 01/12/26): cupones de evento sin gastar, para llamar antes de que caduquen ----
+
+  public resumenCupones: ResumenCupones | null = null;
+  public cuponesPendientes: CuponPendiente[] = [];
+  public cargandoCupones = false;
+  public mensajeCupones = '';
+  public readonly textoVigenciaCupon = textoVigenciaCupon;
+  public readonly textoImporteCupon = textoImporteCupon;
+  public readonly textoImportePendienteCupones = textoImportePendienteCupones;
+  public readonly cuponAunNoVale = cuponAunNoVale;
+  public readonly cuponCaducaPronto = cuponCaducaPronto;
+
+  /** Carga perezosa: nada se pide hasta abrir «Cupones». El resumen y los pendientes, a la vez. */
+  public cargarCupones(): Promise<void> {
+      this.cargarResumenCupones();
+      return this.cargarCuponesPendientes();
+  }
+
+  /** El resumen solo acompaña: si falla no se enseña y la lista sigue. */
+  public async cargarResumenCupones(): Promise<void> {
+      try {
+          this.resumenCupones = await firstValueFrom(this.servicio.cargarResumenCupones());
+      } catch (error) {
+          this.resumenCupones = null;
+          console.log('No se ha podido cargar el resumen de cupones', error);
+      }
+  }
+
+  /** Los permisos los decide la API: con 403, 404 (API anterior) o un error, un texto y nada más. */
+  public async cargarCuponesPendientes(): Promise<void> {
+      if (!this.vendedorSeleccionado) {
+          this.cuponesPendientes = [];
+          this.mensajeCupones = 'Elija un vendedor para ver sus cupones pendientes.';
+          return;
+      }
+      const vendedor = this.vendedorSeleccionado;
+      this.cargandoCupones = true;
+      this.mensajeCupones = '';
+      try {
+          const cupones = await firstValueFrom(this.servicio.cargarCuponesPendientes(vendedor));
+          if (vendedor !== this.vendedorSeleccionado) {
+              return; // se ha cambiado de vendedor mientras contestaba: manda la consulta nueva
+          }
+          this.cuponesPendientes = cupones;
+          if (this.cuponesPendientes.length === 0) {
+              this.mensajeCupones = MENSAJE_SIN_CUPONES_PENDIENTES;
+          }
+      } catch (error) {
+          this.cuponesPendientes = [];
+          this.mensajeCupones = MENSAJE_CUPONES_NO_DISPONIBLES;
+          console.log('No se han podido cargar los cupones pendientes', error);
+      } finally {
+          this.cargandoCupones = false;
+      }
+  }
+
+  /** Llamar o escribir por WhatsApp abre el rapport nuevo de ese cliente, como en los cheques. */
+  public abrirRapportCupon(cupon: CuponPendiente, tipo: 'T' | 'W'): void {
+      this.firebaseAnalytics.logEvent('rapport_cupon_contactar', { cliente: cupon.Cliente, tipo });
+      this.annadirRapport({ Cliente: cupon.Cliente, Contacto: cupon.Contacto }, tipo);
   }
 
   /** Llamar o escribir por WhatsApp abre, igual que desde clientes para contactar, el rapport nuevo de ese cliente. */
@@ -673,8 +743,8 @@ export class ListaRapportsComponent extends SelectorBase {
           async data => {
               if (data.length === 0) {
                   const alert = await this.alertCtrl.create({
-                      header: 'Error',
-                      message: 'No hay ningún rapport que incluya ese texto',
+                      header: 'Sin resultados',
+                      message: 'No hay ningún rapport de sus clientes que incluya ese texto',
                       buttons: ['Ok'],
                   });
                   await alert.present();

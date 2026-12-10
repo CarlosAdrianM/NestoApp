@@ -44,7 +44,7 @@
       </swiper-slide>
       <swiper-slide *ngIf="clienteSeleccionado">
         <div class="slide-content">
-          <selector-plantilla-venta cliente="{{clienteSeleccionado.cliente}}" estadoCliente="{{clienteSeleccionado.estado}}" almacen="{{almacen}}" [servirJunto]="servirJuntoParaRegalos" (productosCargados)="onProductosCargados()" (cursoElegido)="elegirEventoCurso($event)"></selector-plantilla-venta>
+          <selector-plantilla-venta cliente="{{clienteSeleccionado.cliente}}" estadoCliente="{{clienteSeleccionado.estado}}" almacen="{{almacen}}" [servirJunto]="servirJuntoParaRegalos" (productosCargados)="onProductosCargados()" (plantillaLista)="proponerRegaloPrimerPedido()" (cursoElegido)="elegirEventoCurso($event)"></selector-plantilla-venta>
         </div>
       </swiper-slide>
       <swiper-slide>
@@ -58,6 +58,9 @@
                         <h2>{{producto.texto}}</h2>
                         <p>{{producto.tamanno}} {{producto.unidadMedida}} ({{producto.producto}} - {{producto.familia}})</p>
                         <p>{{+producto.precio | currency:'EUR'}} (Dto: {{producto.descuento | percent}})</p>
+                        <!-- NestoApp#309 / NestoAPI#912: regalo de bienvenida del primer pedido, con su motivo -->
+                        <p *ngIf="producto.esRegaloBienvenida && producto.motivoRegalo"><ion-badge color="success">Regalo</ion-badge> {{ producto.motivoRegalo }}</p>
+                        <p *ngIf="producto.esRegaloBienvenida && producto.avisoStockRegalo"><ion-text color="danger">{{ producto.avisoStockRegalo }}</ion-text></p>
                         <!-- NestoApp#244 / NestoAPI#691: el curso, con su evento y modalidad; va en un pedido aparte -->
                         <p *ngIf="producto.eventoId"><ion-badge color="tertiary">Curso</ion-badge> {{ textoCursoLinea(producto) }}</p>
                     </ion-label>

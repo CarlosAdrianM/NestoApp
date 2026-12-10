@@ -26,6 +26,37 @@ describe('EventosComponent (#268)', () => {
     expect(componente.completo(componente.eventos[1])).toBeTrue();
   });
 
+  it('sugerencia 1617: lee también los pasados y los reparte en dos pestañas, cada una con los suyos', () => {
+    servicio.leerEventos.and.returnValue(of([
+      { Id: 1, Empresa: '1', Titulo: 'Futuro', Fecha: futuro(9), Activo: true },
+      { Id: 2, Empresa: '1', Titulo: 'Anteayer', Fecha: futuro(-2), Activo: true },
+      { Id: 4, Empresa: '1', Titulo: 'Hace un mes, desactivado', Fecha: futuro(-30), Activo: false },
+      { Id: 5, Empresa: '1', Titulo: 'Hoy', Fecha: futuro(0), Activo: true },
+      { Id: 6, Empresa: '1', Titulo: 'Futuro desactivado', Fecha: futuro(3), Activo: false }
+    ]));
+
+    componente.ionViewWillEnter();
+
+    expect(servicio.leerEventos).toHaveBeenCalledWith('1', false);
+    expect(componente.pestana).toBe('enCurso');
+    expect(componente.eventos.map(e => e.Id)).toEqual([5, 1]); // el de hoy sigue en curso; el desactivado no se ofrece
+    expect(componente.pasados.map(e => e.Id)).toEqual([2, 4]); // del más reciente al más antiguo
+
+    componente.cambiarPestana('pasados');
+    expect(componente.eventos.map(e => e.Id)).toEqual([2, 4]);
+    expect(componente.desactivado(componente.eventos[1])).toBeTrue();
+    expect(componente.mensaje).toBe('');
+  });
+
+  it('sugerencia 1617: una pestaña sin eventos lo dice', () => {
+    componente.ionViewWillEnter();
+    componente.cambiarPestana('pasados');
+    expect(componente.eventos.map(e => e.Id)).toEqual([2]);
+    servicio.leerEventos.and.returnValue(of([{ Id: 1, Empresa: '1', Titulo: 'Futuro', Fecha: futuro(9), Activo: true }]));
+    componente.cargar();
+    expect(componente.mensaje).toBe('No hay eventos pasados.');
+  });
+
   it('al tocar uno se abre su ficha', () => {
     componente.abrir({ Id: 3 } as any);
     expect(nav.navigateForward).toHaveBeenCalledWith('evento', { queryParams: { id: 3 } });

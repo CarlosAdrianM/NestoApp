@@ -34,8 +34,28 @@
     <ion-label>Con imágenes</ion-label>
     <ion-toggle [(ngModel)]="mostrarImagenes" slot="end"></ion-toggle>
   </ion-item>
+  <!-- NestoApp#306 (sugerencia 1523): pedidos mandados a autorizar. Todavía no son pedidos: sin número y aparte de la lista -->
+  <ion-list *ngIf="verPendientesAutorizacion" class="pendientes-autorizacion" globoAncla="lista-pedidos-venta.PendientesAutorizacion">
+    <ion-item *ngFor="let solicitud of pendientesAutorizacion" button detail="true" class="pendiente-autorizacion" (click)="abrirSolicitud(solicitud)">
+      <ion-icon name="shield-checkmark-outline" color="warning" slot="start"></ion-icon>
+      <ion-label class="ion-text-wrap">
+        <h2>{{ textoClienteSolicitud(solicitud) }}</h2>
+        <p>{{ solicitud.Importe | currency:'EUR' }} · {{ textoQuienSolicitud(solicitud) }}</p>
+        <ion-badge color="warning">Pendiente de autorización</ion-badge>
+      </ion-label>
+    </ion-item>
+  </ion-list>
+  <!-- Sugerencia 1557: resultado de buscar también entre los pedidos ya servidos (los que la API deja ver a quien pregunta) -->
+  <ion-item *ngIf="viendoBusqueda" lines="full" color="light" class="resultado-busqueda">
+    <ion-icon name="search-outline" slot="start"></ion-icon>
+    <ion-label class="ion-text-wrap">
+      <h2>{{ textoResultadoBusqueda }}</h2>
+      <p>Incluye los pedidos ya servidos.</p>
+    </ion-label>
+    <ion-button slot="end" fill="outline" size="small" (click)="volverAMisPedidos()">Volver a mis pedidos</ion-button>
+  </ion-item>
   <ion-list>
-      <ion-item-sliding *ngFor="let pedido of datosFiltrados">
+      <ion-item-sliding *ngFor="let pedido of pedidosALaVista">
         <ion-item (click)="abrirPedido(pedido)">
           <ion-icon name="download" (click)="descargarPedido($event, pedido)" slot="start"></ion-icon>
           <ion-label class="ion-text-wrap">
@@ -43,6 +63,8 @@
             <h3>{{pedido.direccionCompleta || pedido.direccion}}</h3>
             <!-- NestoApp#240: año con cuatro cifras y «Sin fecha» para las notas de entrega sin determinar -->
             <p>{{pedido.cliente}} - {{textoFecha(pedido.fecha)}} ({{pedido.baseImponible | currency:'EUR' }})</p>
+            <!-- NestoApp#298: que se vea que es una nota de entrega (si la lista lo trae) -->
+            <ion-badge color="tertiary" *ngIf="textoNota(pedido)">{{ textoNota(pedido) }}</ion-badge>
             <ion-badge color="warning" *ngIf="sinFecha(pedido)">Sin fecha de entrega</ion-badge>
             <!-- NestoApp#254 / NestoAPI#698: retenido hasta nuevo aviso -->
             <ion-badge color="danger" *ngIf="estaRetenido(pedido)">Retenido</ion-badge>
@@ -63,5 +85,15 @@
         </ion-item-options>
       </ion-item-sliding>
   </ion-list>
-  <ion-button expand="block" *ngIf="numeroDeDatos() <= 0 && filtro" (click)="abrirPedidoNumero(filtro.value)">Abrir El Pedido {{filtro.value}}</ion-button>
+  <ion-button expand="block" *ngIf="numeroDeDatos() <= 0 && filtro && !viendoBusqueda" (click)="abrirPedidoNumero(filtro.value)">Abrir El Pedido {{filtro.value}}</ion-button>
+  <!-- Sugerencia 1557: la lista solo trae los pendientes; esto busca también entre los ya servidos, por cliente, nombre o teléfono -->
+  <ion-button expand="block" fill="outline" *ngIf="puedeBuscarEnTodos(filtro.value)" (click)="buscarEnTodos(filtro.value)"
+    globoAncla="lista-pedidos-venta.BuscarEnTodos">
+    <ion-icon slot="start" name="search-outline"></ion-icon>
+    Buscar «{{ filtro.value }}» también en los pedidos ya servidos
+  </ion-button>
+  <ion-item *ngIf="buscando" lines="none">
+    <ion-spinner slot="start" name="crescent"></ion-spinner>
+    <ion-label>Buscando pedidos…</ion-label>
+  </ion-item>
 </ion-content>

@@ -7,6 +7,8 @@ import { LineaVenta } from './linea-venta';
 import { LineaVentaService } from './linea-venta.service';
 import { ProcessedApiError } from 'src/app/models/api-error.model';
 import { objetoDeQueryParam } from 'src/app/utils/query-param';
+import { esLineaDePortes, TEXTO_PORTES_SOLO_LECTURA } from 'src/app/models/guardado-pedido.model';
+import { MotivoDescuento, leerMotivoDescuento } from 'src/app/models/motivo-descuento.model';
 
 @Component({
     selector: 'app-linea-venta',
@@ -41,6 +43,40 @@ constructor(
       }
       this.actualizarDescuento(this.linea.DescuentoLinea * 100);
       this.cantidadAnterior = this.linea.Cantidad;
+      this.cargarMotivoDescuento();
+  }
+
+  // ---- NestoApp#304: los portes son de solo lectura (caso 932043) ----
+  public readonly textoPortesSoloLectura = TEXTO_PORTES_SOLO_LECTURA;
+
+  get esPortes(): boolean {
+      return esLineaDePortes(this.linea);
+  }
+
+  /** Solo las líneas de producto se buscan en api/Productos: una cuenta contable o un texto no es un producto. */
+  private get esLineaDeProducto(): boolean {
+      return this.linea.tipoLinea == null || Number(this.linea.tipoLinea) === 1;
+  }
+
+  // ---- NestoApp#307: de dónde sale el descuento («Descuento por Outlet», «Descuento de la campaña…») ----
+  public motivoDescuento: MotivoDescuento | null = null;
+
+  /**
+   * Al abrir una línea que ya tiene descuento de producto, se pregunta el motivo (la consulta va por la caché). Solo se
+   * enseña si el descuento que explica la API es el que tiene la línea. No cambia nada de la línea.
+   */
+  private cargarMotivoDescuento(): void {
+      if (!this.esLineaDeProducto || !this.linea.Producto || !(this.linea.DescuentoProducto > 0)) {
+          return;
+      }
+      this.servicio.getProducto(this.linea.Producto, this.cliente, this.contacto, this.linea.Cantidad).subscribe({
+          next: data => {
+              if (data && Math.abs((+data.descuento || 0) - this.linea.DescuentoProducto) < 0.0001) {
+                  this.motivoDescuento = leerMotivoDescuento(data);
+              }
+          },
+          error: () => { }
+      });
   }
 
   @ViewChild('inputProducto') txtProducto: any;
@@ -67,13 +103,18 @@ constructor(
     if (this.cantidadAnterior == this.linea.Cantidad) {
       return;
     }
-    this.linea.Producto = ''; // para que ejecute el código de cambiarProducto
-    this.cambiarProducto(nuevoProducto);
     this.cantidadAnterior = this.linea.Cantidad;
+    // NestoApp#304: antes se vaciaba el producto para forzar la consulta y, si la API no lo encontraba (la cuenta de
+    // portes no es un producto), la línea se quedaba SIN producto y así viajaba al guardar (caso 932043).
+    if (this.esPortes || !this.esLineaDeProducto) {
+      return;
+    }
+    this.cambiarProducto(nuevoProducto, true);
   }
 
-  public cambiarProducto(nuevoProducto: string): void {
-    if (nuevoProducto == this.linea.Producto)  {
+  /** @param forzar vuelve a pedir precio y descuento aunque el producto sea el mismo (ha cambiado la cantidad). */
+  public cambiarProducto(nuevoProducto: string, forzar: boolean = false): void {
+    if (this.esPortes || (!forzar && nuevoProducto == this.linea.Producto))  {
       return;
     }
       this.servicio.getProducto(nuevoProducto, this.cliente, this.contacto, this.linea.Cantidad).subscribe(
@@ -93,7 +134,8 @@ constructor(
                   this.linea.AplicarDescuento = data.aplicarDescuento;
                   this.linea.DescuentoProducto = data.descuento;
                   this.linea.DescuentoLinea = 0;
-                  console.log("Producto cambiado");
+                  this.actualizarDescuento(0);
+                  this.motivoDescuento = leerMotivoDescuento(data); // NestoApp#307
               }
           },
           async (error: ProcessedApiError) => {
