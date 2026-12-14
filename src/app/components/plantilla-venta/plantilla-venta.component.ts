@@ -64,6 +64,18 @@ import { SugerenciaOferta, esAccionable, esAmpliarCantidadCombinada, esAnadirReg
 import { Parametros } from 'src/app/services/parametros.service';
 import { AGENCIA_LA_ELIGE_EL_COMPARADOR } from '../pedido-venta/pedido-venta.service';
 
+import {
+  leerProductosRepetidos, leerPedidoSinLineas, preguntaPedidoSinLineas, seHaBorradoAlGuardar, mensajePedidoBorradoAlGuardar,
+  leerInscripcionesAlGuardar, TITULO_PRODUCTO_REPETIDO, TEXTO_ANADIR_REPETIDO, TITULO_PEDIDO_SIN_LINEAS, SI_QUEDA_SIN_LINEAS_BORRAR
+} from 'src/app/models/guardado-pedido.model';
+
+/** NestoApp#311 / #310: lo que el vendedor ya ha contestado en ESTE guardado del pedido en edición (viaja en sus reintentos). */
+interface ConfirmacionesModificacion {
+  repetidos?: boolean;
+  borrar?: boolean;
+  anularInscripciones?: boolean;
+}
+
 @Component({
     selector: 'app-plantilla-venta',
     templateUrl: './plantilla-venta.component.html',
@@ -78,7 +90,7 @@ export class PlantillaVentaComponent implements IDeactivatableComponent, OnInit,
   constructor(
     private usuario: Usuario,
     private servicio: PlantillaVentaService,
-    events: Events,
+    private events: Events,
     private nav: NavController,
     private alertCtrl: AlertController,
     private loadingCtrl: LoadingController,
@@ -106,7 +118,7 @@ export class PlantillaVentaComponent implements IDeactivatableComponent, OnInit,
           data => { this.modoServicioParametro = parsearModoPorDefecto(data); },
           () => { this.modoServicioParametro = MODOS_SERVICIO.POR_DEFECTO; }
       );
-      events.subscribe('clienteModificado', (clienteModificado: any) => {
+      this.events.subscribe('clienteModificado', (clienteModificado: any) => {
           this.clienteSeleccionado = clienteModificado;
           this.cargarProductos(clienteModificado);
       });
@@ -3616,7 +3628,7 @@ export class PlantillaVentaComponent implements IDeactivatableComponent, OnInit,
    * precios/descuentos ofrece guardar de todas formas (como el flujo de crear); el bloqueo
    * de líneas con picking del servidor llega como error normal y se muestra tal cual.
    */
-  private async guardarPedidoModificado(yaForzado: boolean): Promise<void> {
+  private async guardarPedidoModificado(yaForzado: boolean, confirmaciones: ConfirmacionesModificacion = {}): Promise<void> {
       const loading: any = await this.loadingCtrl.create({
           message: yaForzado ? 'Modificando Pedido (sin validar)...' : 'Modificando Pedido...',
       });
@@ -3624,11 +3636,35 @@ export class PlantillaVentaComponent implements IDeactivatableComponent, OnInit,
       if (!pedido) {
           return;
       }
+      // NestoApp#311 / #310: la app sabe preguntar por los productos repetidos y por el pedido que se queda sin líneas.
+      pedido.AvisaRepetidos = true;
+      if (confirmaciones.repetidos) {
+          pedido.ConfirmarRepetidos = true;
+      }
+      if (confirmaciones.borrar) {
+          pedido.SiQuedaSinLineas = SI_QUEDA_SIN_LINEAS_BORRAR;
+      }
+      if (confirmaciones.anularInscripciones) {
+          pedido.ConfirmarAnularInscripcionesEventos = true;
+      }
       await loading.present();
       this.servicio.modificarPedido(pedido, yaForzado).subscribe(
           async data => {
               this.firebaseAnalytics.logEvent(yaForzado ? 'plantilla_venta_modificar_pedido_forzado' : 'plantilla_venta_modificar_pedido', { pedido: this.pedidoEnEdicionNumero });
               await loading.dismiss();
+              // NestoApp#310: se quedó sin líneas y el vendedor ha dicho que se borre: ya no existe.
+              if (seHaBorradoAlGuardar(data)) {
+                  const numero = this.pedidoEnEdicionNumero;
+                  this.events.publish('pedidoBorrado', { empresa: (pedido.empresa || '').toString().trim(), numero: +numero });
+                  const borrado = await this.alertCtrl.create({
+                      header: 'Pedido borrado',
+                      message: mensajePedidoBorradoAlGuardar(data, numero),
+                      buttons: ['Ok'],
+                  });
+                  await borrado.present();
+                  this.reinicializar();
+                  return;
+              }
               const alert = await this.alertCtrl.create({
                   header: 'Modificado',
                   message: 'Pedido ' + this.pedidoEnEdicionNumero + ' modificado correctamente',
@@ -3641,7 +3677,7 @@ export class PlantillaVentaComponent implements IDeactivatableComponent, OnInit,
           },
           async error => {
               await loading.dismiss();
-              await this.manejarErrorModificacionEnEdicion(error, yaForzado);
+              await this.manejarErrorModificacionEnEdicion(error, yaForzado, confirmaciones);
           },
           async () => {
               await loading.dismiss();
@@ -3649,11 +3685,58 @@ export class PlantillaVentaComponent implements IDeactivatableComponent, OnInit,
       );
   }
 
-  private async manejarErrorModificacionEnEdicion(error: ProcessedApiError, yaForzado: boolean): Promise<void> {
+  private async avisarSinMas(header: string, message: string): Promise<void> {
+      const alert = await this.alertCtrl.create({ header, message, buttons: ['Ok'] });
+      await alert.present();
+  }
+
+  private preguntarSiNo(header: string, message: string, textoSi: string): Promise<boolean> {
+      return new Promise<boolean>(async resolve => {
+          const alert = await this.alertCtrl.create({
+              header,
+              message,
+              backdropDismiss: false,
+              buttons: [
+                  { text: 'Cancelar', role: 'cancel', handler: () => resolve(false) },
+                  { text: textoSi, handler: () => resolve(true) }
+              ]
+          });
+          await alert.present();
+      });
+  }
+
+  private async manejarErrorModificacionEnEdicion(error: ProcessedApiError, yaForzado: boolean, confirmaciones: ConfirmacionesModificacion = {}): Promise<void> {
+      // NestoApp#311: una línea nueva de un producto que el pedido ya tenía. Nada guardado: se pregunta y, con «sí», se repite.
+      const repetidos = leerProductosRepetidos(error);
+      if (repetidos) {
+          if (!repetidos.puedeConfirmar) {
+              await this.avisarSinMas(TITULO_PRODUCTO_REPETIDO, repetidos.mensaje);
+          } else if (await this.preguntarSiNo(TITULO_PRODUCTO_REPETIDO, repetidos.mensaje, TEXTO_ANADIR_REPETIDO)) {
+              await this.guardarPedidoModificado(yaForzado, { ...confirmaciones, repetidos: true });
+          }
+          return;
+      }
+      // NestoApp#310 / NestoAPI#538: el pedido se queda sin líneas: o se borra o se deja como estaba.
+      const sinLineas = leerPedidoSinLineas(error);
+      if (sinLineas) {
+          if (!sinLineas.puedeBorrarse) {
+              await this.avisarSinMas(TITULO_PEDIDO_SIN_LINEAS, sinLineas.mensaje);
+          } else if (await this.preguntarSiNo(TITULO_PEDIDO_SIN_LINEAS, preguntaPedidoSinLineas(this.pedidoEnEdicionNumero), 'Borrar')) {
+              await this.guardarPedidoModificado(yaForzado, { ...confirmaciones, borrar: true });
+          }
+          return;
+      }
+      const conInscripciones = confirmaciones.borrar && !confirmaciones.anularInscripciones ? leerInscripcionesAlGuardar(error) : null;
+      if (conInscripciones) {
+          if (await this.preguntarSiNo(TITULO_PEDIDO_SIN_LINEAS, conInscripciones, 'Borrar y anular')) {
+              await this.guardarPedidoModificado(yaForzado, { ...confirmaciones, anularInscripciones: true });
+          }
+          return;
+      }
       // NestoApp#252: la fecha de entrega va a más de 60 días: se pregunta y, con «Sí», se repite confirmada.
       const fechaLejana = await this.preguntarFechaLejana(error);
       if (fechaLejana === true) {
-          await this.guardarPedidoModificado(yaForzado);
+          await this.guardarPedidoModificado(yaForzado, confirmaciones);
           return;
       }
       if (fechaLejana === false) {
@@ -3676,7 +3759,7 @@ export class PlantillaVentaComponent implements IDeactivatableComponent, OnInit,
               message: mensaje + '\n\n¿Desea modificar el pedido de todas formas?',
               buttons: [
                   { text: 'Cancelar', role: 'cancel' },
-                  { text: 'Modificar sin validar', handler: () => { this.guardarPedidoModificado(true); } }
+                  { text: 'Modificar sin validar', handler: () => { this.guardarPedidoModificado(true, confirmaciones); } }
               ]
           });
           await alert.present();

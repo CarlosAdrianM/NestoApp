@@ -149,6 +149,61 @@ describe('PlantillaVentaComponent: #299 #302 #304 #309', () => {
       expect(component.enviandoPedido).toBeFalse();
     }));
 
+    it('#311: al modificar avisa de que sabe preguntar por repetidos y, con «Añadir igualmente», repite confirmando', fakeAsync(async () => {
+      spyOn<any>(component, 'reinicializar');
+      spyOn<any>(component, 'prepararPedido').and.callFake(() => ({ numero: 932100, Lineas: [{ Producto: 'A' }] }));
+      component.pedidoEnEdicionNumero = 932100;
+      const pregunta = 'El pedido 932100 ya tenía el producto A (NOMBRE): tenía 1 unidad y se añaden 2 unidades. ¿Lo añade igualmente en otra línea?';
+      servicio.modificarPedido.and.returnValues(
+        throwError(() => ({ statusCode: 409, apiError: { error: { code: 'PRODUCTOS_REPETIDOS', message: pregunta, timestamp: '', details: { puedeConfirmar: true } } } })),
+        of({}));
+
+      component['guardarPedidoModificado'](false);
+      tick();
+      const primero = servicio.modificarPedido.calls.argsFor(0)[0];
+      expect(primero.AvisaRepetidos).toBeTrue();
+      expect('ConfirmarRepetidos' in primero).toBeFalse();
+      expect(ultimaAlerta().message).toBe(pregunta);
+      await pulsar(ultimaAlerta(), 'Añadir igualmente');
+      tick();
+
+      expect(servicio.modificarPedido.calls.argsFor(1)[0].ConfirmarRepetidos).toBeTrue();
+      expect(alertas.some(a => a.header === 'Modificado')).toBeTrue();
+    }));
+
+    it('#310: si se queda sin líneas pregunta si lo borra; con «Borrar» reenvía y dice que se ha borrado', fakeAsync(async () => {
+      spyOn<any>(component, 'reinicializar');
+      spyOn<any>(component, 'prepararPedido').and.callFake(() => ({ numero: 932100, Lineas: [] }));
+      component.pedidoEnEdicionNumero = 932100;
+      servicio.modificarPedido.and.returnValues(
+        throwError(() => ({ statusCode: 409, apiError: { error: { code: 'PEDIDO_SIN_LINEAS', message: 'El pedido 932100 se quedaría sin ninguna línea y no se ha guardado.', timestamp: '', details: { puedeBorrarse: true } } } })),
+        of({ PedidoBorrado: true, Avisos: [{ Tipo: 'PedidoBorrado', Mensaje: 'El pedido 932100 se ha quedado sin líneas y se ha borrado.' }] }));
+
+      component['guardarPedidoModificado'](false);
+      tick();
+      expect(ultimaAlerta().message).toBe('El pedido 932100 se ha quedado sin líneas. ¿Quiere borrarlo?');
+      await pulsar(ultimaAlerta(), 'Borrar');
+      tick();
+
+      expect(servicio.modificarPedido.calls.argsFor(1)[0].SiQuedaSinLineas).toBe('Borrar');
+      expect(ultimaAlerta().header).toBe('Pedido borrado');
+      expect(ultimaAlerta().message).toBe('El pedido 932100 se ha quedado sin líneas y se ha borrado.');
+      expect(component['reinicializar']).toHaveBeenCalled();
+    }));
+
+    it('#310: si no se puede borrar, solo el mensaje de la API', fakeAsync(() => {
+      spyOn<any>(component, 'prepararPedido').and.callFake(() => ({ numero: 932100, Lineas: [] }));
+      component.pedidoEnEdicionNumero = 932100;
+      const mensaje = 'El pedido 932100 se quedaría sin ninguna línea y no se ha guardado. Tampoco se puede borrar: tiene un prepago.';
+      servicio.modificarPedido.and.returnValue(
+        throwError(() => ({ statusCode: 409, apiError: { error: { code: 'PEDIDO_SIN_LINEAS', message: mensaje, timestamp: '', details: { puedeBorrarse: false } } } })));
+
+      component['guardarPedidoModificado'](false);
+      tick();
+      expect(ultimaAlerta().message).toBe(mensaje);
+      expect(servicio.modificarPedido).toHaveBeenCalledTimes(1);
+    }));
+
     it('si la plantilla ya está vacía (pedido ya enviado), no se llama a la API y se dice de usted', fakeAsync(() => {
       spyOn<any>(component, 'reinicializar');
       component.clienteSeleccionado = null;

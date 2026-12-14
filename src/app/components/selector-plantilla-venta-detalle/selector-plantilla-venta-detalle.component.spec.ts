@@ -124,6 +124,25 @@ describe('SelectorPlantillaVentaDetalleComponent: línea del regalo de bienvenid
   });
 });
 
+// 14/12/2026: desde la 2.30.1 la plantilla hacía disabled="{{!ficha || esRegaloBienvenida}}". En una línea normal eso es
+// `false || undefined` = undefined, la interpolación lo pinta como '' y para Ionic disabled="" es «deshabilitado»:
+// nadie podía poner unidades de oferta. Tiene que salir un booleano de verdad.
+describe('SelectorPlantillaVentaDetalleComponent: unidades de oferta bloqueadas', () => {
+  const d: any = Object.create(SelectorPlantillaVentaDetalleComponent.prototype);
+
+  it('una línea normal cuyo producto admite descuento deja poner oferta (false, no undefined)', () => {
+    expect(d.ofertaBloqueada({ aplicarDescuentoFicha: true })).toBe(false);
+  });
+
+  it('si la ficha del producto no admite descuento, no deja', () => {
+    expect(d.ofertaBloqueada({ aplicarDescuentoFicha: false })).toBe(true);
+  });
+
+  it('el regalo de bienvenida no lleva unidades de oferta (#309)', () => {
+    expect(d.ofertaBloqueada({ aplicarDescuentoFicha: true, esRegaloBienvenida: true })).toBe(true);
+  });
+});
+
 describe('SelectorPlantillaVentaDetalleComponent: «Ver Stock» explica el color (Nesto 02/12/26)', () => {
   it('añade al texto de siempre qué significa el color de la línea', async () => {
     const d: any = Object.create(SelectorPlantillaVentaDetalleComponent.prototype);

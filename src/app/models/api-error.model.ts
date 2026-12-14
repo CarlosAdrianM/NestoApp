@@ -54,6 +54,7 @@ export enum ApiErrorCode {
   AMPLIACION_OPCION_NO_VALIDA = 'AMPLIACION_OPCION_NO_VALIDA', // NestoApp#287
   PEDIDO_NO_SE_PUEDE_BORRAR = 'PEDIDO_NO_SE_PUEDE_BORRAR', // NestoApp#305: mercancía o dinero en marcha
   PEDIDO_JUSTIFICA_INSCRIPCIONES_EVENTO = 'PEDIDO_JUSTIFICA_INSCRIPCIONES_EVENTO', // NestoAPI#732: pide confirmación al borrar
+  PRODUCTOS_REPETIDOS = 'PRODUCTOS_REPETIDOS', // NestoApp#311: línea nueva de un producto que el pedido ya tenía
 
   // Clientes
   DIAS_CON_PICKING = 'DIAS_CON_PICKING', // NestoAPI#541

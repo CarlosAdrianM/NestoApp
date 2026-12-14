@@ -230,11 +230,20 @@ export class SelectorPlantillaVentaDetalleComponent implements AfterViewInit {
       this.nav.navigateForward('ultimas-ventas-producto-cliente', { queryParams: { producto: this.producto.producto, cliente: this.cliente }});
   }
 
+  /**
+   * Las unidades de oferta no se tocan si la ficha del producto no admite descuento ni en el regalo de bienvenida (#309).
+   * Devuelve siempre un booleano: con `disabled="{{...}}"` un undefined se pintaba como '' y para Ionic disabled="" es
+   * «deshabilitado», así que desde la 2.30.1 nadie podía poner oferta (14/12/2026).
+   */
+  public ofertaBloqueada(producto: any): boolean {
+      return !producto?.aplicarDescuentoFicha || !!producto?.esRegaloBienvenida;
+  }
+
   public sePuedeHacerDescuento(producto: any): boolean {
       if (producto?.esRegaloBienvenida) {
           return false; // NestoApp#309: ni el precio ni el descuento del regalo se tocan
       }
-      return (producto.cantidadOferta === 0 || producto.cantidadOferta === "0") && producto.aplicarDescuento && producto.subGrupo.toLowerCase() !== 'otros aparatos';
+      return (producto.cantidadOferta === 0 || producto.cantidadOferta === "0") && !!producto.aplicarDescuento && producto.subGrupo.toLowerCase() !== 'otros aparatos';
   }
 
   public async mostrarStock(producto: any): Promise<void> {

@@ -23,6 +23,8 @@ import {
     AMPLIACION_PEDIDO_NUEVO, AMPLIACION_PEDIR_ALMACEN, OpcionAmpliacionEnPreparacion, PedidoEnPreparacion, TEXTO_AMPLIACION_PEDIDO_NUEVO,
     TEXTO_AMPLIACION_PEDIR_ALMACEN, TITULO_PEDIDO_EN_PREPARACION, leerPedidoCambiado, leerPedidoEnPreparacion,
     mensajesAmpliacionEnPreparacion, pedidoNuevoDeLaAmpliacion, usuarioQueCambioElPedido, esLineaDePortes, TEXTO_PORTES_SOLO_LECTURA,
+    leerProductosRepetidos, leerPedidoSinLineas, preguntaPedidoSinLineas, seHaBorradoAlGuardar, mensajePedidoBorradoAlGuardar,
+    leerInscripcionesAlGuardar, TITULO_PRODUCTO_REPETIDO, TEXTO_ANADIR_REPETIDO, TITULO_PEDIDO_SIN_LINEAS, SI_QUEDA_SIN_LINEAS_BORRAR,
     leerBorradoConInscripciones
 } from 'src/app/models/guardado-pedido.model';
 import { PedidoEnPantalla, VersionPedido, autorDelCambio, fechaMasReciente, otroQueLoCambio, pickingsDelPedido, sePuedeAdoptarLaVersion, soloHaCambiadoElPicking, textoPedidoCambiado, versionDelError } from 'src/app/models/version-pedido.model';
@@ -926,7 +928,7 @@ export class PedidoVentaComponent implements OnDestroy {
    * (#242). El origen del modo (#250) solo cuando lo ha cambiado el vendedor aquí. La confirmación de fecha
    * lejana (#252) va a false en cada guardado nuevo y a true solo en el reintento tras decir «Sí».
    */
-  public pedidoParaGuardar(): any {
+  public pedidoParaGuardar(deModificar: boolean = false): any {
       const mandaModoFacturacion = this.modoFacturacionTocado && this.facturacionVisible;
       const pedido: any = {
           ...this.pedido,
@@ -947,6 +949,23 @@ export class PedidoVentaComponent implements OnDestroy {
       if (this.ampliacionEnPreparacion) {
           pedido.AmpliacionEnPreparacion = this.ampliacionEnPreparacion;
       }
+      // NestoApp#311 / #310: solo el PUT de «Modificar» sabe preguntar por los repetidos y por el pedido sin líneas.
+      delete pedido.AvisaRepetidos;
+      delete pedido.ConfirmarRepetidos;
+      delete pedido.SiQuedaSinLineas;
+      delete pedido.ConfirmarAnularInscripcionesEventos;
+      if (deModificar) {
+          pedido.AvisaRepetidos = true;
+          if (this.confirmarRepetidos) {
+              pedido.ConfirmarRepetidos = true;
+          }
+          if (this.borrarSiQuedaSinLineas) {
+              pedido.SiQuedaSinLineas = SI_QUEDA_SIN_LINEAS_BORRAR;
+          }
+          if (this.anularInscripcionesAlBorrar) {
+              pedido.ConfirmarAnularInscripcionesEventos = true;
+          }
+      }
       return pedido;
   }
 
@@ -958,9 +977,18 @@ export class PedidoVentaComponent implements OnDestroy {
   private eleccionCampanaSoloEnStock: EleccionCampanaSoloEnStock | null = null;
   private ampliacionEnPreparacion: OpcionAmpliacionEnPreparacion | null = null;
 
+  /** NestoApp#311: «Añadir igualmente» a la pregunta de los productos repetidos. */
+  private confirmarRepetidos = false;
+  /** NestoApp#310: «Borrar» a la pregunta del pedido sin líneas (y, si las tiene, anular sus inscripciones a eventos). */
+  private borrarSiQuedaSinLineas = false;
+  private anularInscripcionesAlBorrar = false;
+
   private olvidarEleccionesDelGuardado(): void {
       this.eleccionCampanaSoloEnStock = null;
       this.ampliacionEnPreparacion = null;
+      this.confirmarRepetidos = false;
+      this.borrarSiQuedaSinLineas = false;
+      this.anularInscripcionesAlBorrar = false;
   }
 
   /**
@@ -1541,9 +1569,15 @@ export class PedidoVentaComponent implements OnDestroy {
       });
       await loading.present();
 
-      this.servicio.modificarPedido(this.pedidoParaGuardar(), forzado).subscribe(
+      this.servicio.modificarPedido(this.pedidoParaGuardar(true), forzado).subscribe(
           async data => {
               this.firebaseAnalytics.logEvent(forzado ? "modificar_pedido_venta_forzado" : "modificar_pedido_venta", {pedido: this.pedido.numero});
+              // NestoApp#310: se quedó sin líneas y el vendedor ha dicho que se borre: ya no existe.
+              if (seHaBorradoAlGuardar(data)) {
+                  await loading.dismiss();
+                  await this.salirDelPedidoBorrado(data);
+                  return;
+              }
               // Sincronizar la etiqueta de recogida según el checkbox, igual que
               // plantilla-venta crea la etiqueta tras crear el pedido.
               await this.sincronizarRecogerProducto();
@@ -1758,6 +1792,17 @@ export class PedidoVentaComponent implements OnDestroy {
       // La lista de pedidos lo quita al oír el evento (sin volver a pedirla).
       this.events.publish('pedidoBorrado', { empresa: (empresa || '').trim(), numero: +numero });
       const toast = await this.toastCtrl.create({ message: `Pedido ${numero} borrado`, duration: 3000, position: 'bottom' });
+      await toast.present();
+      this.nav.pop();
+  }
+
+  /** NestoApp#310: el PUT ha borrado el pedido (se quedó sin líneas). Se quita de la lista y se sale, como al borrarlo (#305). */
+  private async salirDelPedidoBorrado(respuesta: any): Promise<void> {
+      const empresa = this.pedido.empresa, numero = this.pedido.numero;
+      this.olvidarEleccionesDelGuardado();
+      this.firebaseAnalytics.logEvent('pedido_venta_borrar_sin_lineas', { pedido: numero });
+      this.events.publish('pedidoBorrado', { empresa: (empresa || '').trim(), numero: +numero });
+      const toast = await this.toastCtrl.create({ message: mensajePedidoBorradoAlGuardar(respuesta, numero), duration: 4000, position: 'bottom' });
       await toast.present();
       this.nav.pop();
   }
@@ -1981,6 +2026,37 @@ export class PedidoVentaComponent implements OnDestroy {
           const eleccion = await this.elegirAmpliacionEnPreparacion(enPreparacion);
           if (eleccion) {
               this.ampliacionEnPreparacion = eleccion;
+              await this.enviarModificacion(yaForzado);
+          }
+          return;
+      }
+      // NestoApp#311: una línea nueva de un producto que el pedido ya tenía. Nada guardado: se pregunta y, con «sí», se repite.
+      const repetidos = leerProductosRepetidos(error);
+      if (repetidos) {
+          if (!repetidos.puedeConfirmar) {
+              await this.avisar(TITULO_PRODUCTO_REPETIDO, repetidos.mensaje);
+          } else if (await this.confirmar(TITULO_PRODUCTO_REPETIDO, repetidos.mensaje, TEXTO_ANADIR_REPETIDO)) {
+              this.confirmarRepetidos = true;
+              await this.enviarModificacion(yaForzado);
+          }
+          return;
+      }
+      // NestoApp#310 / NestoAPI#538: el pedido se queda sin líneas. La API no lo guarda vacío: o se borra o se deja como estaba.
+      const sinLineas = leerPedidoSinLineas(error);
+      if (sinLineas) {
+          if (!sinLineas.puedeBorrarse) {
+              await this.avisar(TITULO_PEDIDO_SIN_LINEAS, sinLineas.mensaje);
+          } else if (await this.confirmar(TITULO_PEDIDO_SIN_LINEAS, preguntaPedidoSinLineas(this.pedido.numero), 'Borrar')) {
+              this.borrarSiQuedaSinLineas = true;
+              await this.enviarModificacion(yaForzado);
+          }
+          return;
+      }
+      // …y al borrarlo, si justifica inscripciones a eventos, la misma pregunta que al borrar un pedido (#305).
+      const conInscripciones = this.borrarSiQuedaSinLineas && !this.anularInscripcionesAlBorrar ? leerInscripcionesAlGuardar(error) : null;
+      if (conInscripciones) {
+          if (await this.confirmar(TITULO_PEDIDO_SIN_LINEAS, conInscripciones, 'Borrar y anular')) {
+              this.anularInscripcionesAlBorrar = true;
               await this.enviarModificacion(yaForzado);
           }
           return;

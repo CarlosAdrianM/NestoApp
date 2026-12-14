@@ -1872,6 +1872,114 @@ describe('PedidoVentaComponent: tanda 2.31 (#295 / #296 / #304 / #305)', () => {
     }));
   });
 
+  describe('productos repetidos al modificar (#311)', () => {
+    const pregunta = 'El pedido 932043 ya tenía el producto A (NOMBRE): tenía 1 unidad y se añaden 2 unidades. ¿Lo añade igualmente en otra línea?';
+    const errorRepetidos = () => ({ statusCode: 409, apiError: { error: { code: 'PRODUCTOS_REPETIDOS', message: pregunta, timestamp: '',
+      details: { repetidos: [{ producto: 'A', nombre: 'NOMBRE', cantidadQueYaTenia: 1, cantidadQueSeAnade: 2 }], puedeConfirmar: true } } } });
+
+    it('el PUT de «Modificar» dice que la app sabe preguntar, sin confirmar nada', fakeAsync(() => {
+      cargar();
+      component.enviarModificacion(false);
+      tick();
+      const enviado = servicio.modificarPedido.calls.argsFor(0)[0];
+      expect(enviado.AvisaRepetidos).toBeTrue();
+      expect('ConfirmarRepetidos' in enviado).toBeFalse();
+    }));
+
+    it('con el 409 pregunta con el texto de la API y, con «Añadir igualmente», repite confirmando', fakeAsync(async () => {
+      cargar();
+      servicio.modificarPedido.and.returnValues(throwError(() => errorRepetidos()), of({}));
+      component.enviarModificacion(false);
+      tick();
+      expect(ultimaAlerta().header).toBe('Producto repetido');
+      expect(ultimaAlerta().message).toBe(pregunta);
+      await pulsar(ultimaAlerta(), 'Añadir igualmente');
+      tick();
+
+      expect(servicio.modificarPedido).toHaveBeenCalledTimes(2);
+      expect(servicio.modificarPedido.calls.argsFor(1)[0].ConfirmarRepetidos).toBeTrue();
+      expect(alertas.some(a => a.header === 'Modificado')).toBeTrue();
+      // La confirmación es de ese guardado: el siguiente vuelve a preguntar.
+      expect('ConfirmarRepetidos' in component.pedidoParaGuardar(true)).toBeFalse();
+    }));
+
+    it('«Cancelar» no reenvía y deja el pedido como estaba, para corregirlo', fakeAsync(async () => {
+      cargar();
+      servicio.modificarPedido.and.returnValue(throwError(() => errorRepetidos()));
+      component.enviarModificacion(false);
+      tick();
+      await pulsar(ultimaAlerta(), 'Cancelar');
+      tick();
+      expect(servicio.modificarPedido).toHaveBeenCalledTimes(1);
+      expect(alertas.filter(a => a.header === 'Error').length).toBe(0);
+    }));
+  });
+
+  describe('pedido que se queda sin líneas (#310)', () => {
+    const errorSinLineas = (puedeBorrarse: boolean, mensaje = 'El pedido 932043 se quedaría sin ninguna línea y no se ha guardado. Si quiere anularlo, bórrelo; si no, deje al menos una línea.') =>
+      ({ statusCode: 409, apiError: { error: { code: 'PEDIDO_SIN_LINEAS', message: mensaje, timestamp: '', details: { puedeBorrarse } } } });
+    const borrado = { PedidoBorrado: true, Avisos: [{ Tipo: 'PedidoBorrado', Mensaje: 'El pedido 932043 se ha quedado sin líneas y se ha borrado.' }] };
+
+    it('pregunta si lo borra y, con «Borrar», reenvía con SiQuedaSinLineas, avisa a la lista y sale', fakeAsync(async () => {
+      cargar();
+      servicio.modificarPedido.and.returnValues(throwError(() => errorSinLineas(true)), of(borrado));
+      component.enviarModificacion(false);
+      tick();
+      expect(ultimaAlerta().message).toBe('El pedido 932043 se ha quedado sin líneas. ¿Quiere borrarlo?');
+      const cargasAntes = servicio.cargarPedido.calls.count();
+      await pulsar(ultimaAlerta(), 'Borrar');
+      tick();
+
+      expect(servicio.modificarPedido.calls.argsFor(1)[0].SiQuedaSinLineas).toBe('Borrar');
+      expect(eventos.publish).toHaveBeenCalledWith('pedidoBorrado', { empresa: '1', numero: 932043 });
+      expect(toasts[toasts.length - 1].message).toBe('El pedido 932043 se ha quedado sin líneas y se ha borrado.');
+      expect(nav.pop).toHaveBeenCalled();
+      expect(servicio.cargarPedido.calls.count()).toBe(cargasAntes); // ya no existe: no se recarga
+    }));
+
+    it('«Cancelar» vuelve al pedido sin guardar', fakeAsync(async () => {
+      cargar();
+      servicio.modificarPedido.and.returnValue(throwError(() => errorSinLineas(true)));
+      component.enviarModificacion(false);
+      tick();
+      await pulsar(ultimaAlerta(), 'Cancelar');
+      tick();
+      expect(servicio.modificarPedido).toHaveBeenCalledTimes(1);
+      expect(nav.pop).not.toHaveBeenCalled();
+    }));
+
+    it('si no se puede borrar, solo el mensaje de la API', fakeAsync(async () => {
+      cargar();
+      const mensaje = 'El pedido 932043 se quedaría sin ninguna línea y no se ha guardado. Tampoco se puede borrar: tiene un prepago de 84,80 €.';
+      servicio.modificarPedido.and.returnValue(throwError(() => errorSinLineas(false, mensaje)));
+      component.enviarModificacion(false);
+      tick();
+      expect(ultimaAlerta().message).toBe(mensaje);
+      expect(ultimaAlerta().buttons).toEqual(['Ok']);
+      expect(servicio.modificarPedido).toHaveBeenCalledTimes(1);
+    }));
+
+    it('si al borrarlo hay inscripciones a eventos, pregunta y repite anulándolas', fakeAsync(async () => {
+      cargar();
+      servicio.modificarPedido.and.returnValues(
+        throwError(() => errorSinLineas(true)),
+        throwError(() => ({ statusCode: 409, apiError: { error: { code: 'PEDIDO_JUSTIFICA_INSCRIPCIONES_EVENTO', message: 'El pedido 932043 justifica una inscripción. Si lo borra, se anulará. ¿Quiere seguir?', timestamp: '' } } })),
+        of(borrado));
+      component.enviarModificacion(false);
+      tick();
+      await pulsar(ultimaAlerta(), 'Borrar');
+      tick();
+      expect(ultimaAlerta().message).toContain('¿Quiere seguir?');
+      await pulsar(ultimaAlerta(), 'Borrar y anular');
+      tick();
+
+      const ultimo = servicio.modificarPedido.calls.argsFor(2)[0];
+      expect(ultimo.SiQuedaSinLineas).toBe('Borrar');
+      expect(ultimo.ConfirmarAnularInscripcionesEventos).toBeTrue();
+      expect(nav.pop).toHaveBeenCalled();
+    }));
+  });
+
   describe('borrar el pedido (#305)', () => {
     it('pide confirmación con el número y el cliente; «Cancelar» no borra', fakeAsync(async () => {
       cargar();

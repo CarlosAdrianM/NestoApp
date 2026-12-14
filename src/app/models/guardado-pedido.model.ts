@@ -127,3 +127,80 @@ export function leerBorradoConInscripciones(error: any): string | null {
   const mensaje = (apiError?.message || error?.originalError?.error?.Message || '').toString().trim();
   return mensaje || 'El pedido justifica inscripciones a eventos, que se anularán con él. ¿Quiere seguir?';
 }
+
+// ---- NestoApp#311: al modificar, una línea nueva de un producto que el pedido ya tenía ----
+
+export const TITULO_PRODUCTO_REPETIDO = 'Producto repetido';
+export const TEXTO_ANADIR_REPETIDO = 'Añadir igualmente';
+
+export interface ProductosRepetidos {
+  /** La pregunta de la API, ya redactada de usted («…¿Lo añade igualmente en otra línea?»). */
+  mensaje: string;
+  puedeConfirmar: boolean;
+}
+
+/**
+ * Si el error es el 409 PRODUCTOS_REPETIDOS (solo lo da la API si el PUT lleva `AvisaRepetidos = true`), la pregunta.
+ * No se ha guardado nada: con «sí» se repite el mismo PUT con `ConfirmarRepetidos = true`.
+ */
+export function leerProductosRepetidos(error: any): ProductosRepetidos | null {
+  const apiError = error?.apiError?.error;
+  if (!apiError || apiError.code !== ApiErrorCode.PRODUCTOS_REPETIDOS) {
+    return null;
+  }
+  const detalles = apiError.details || {};
+  return {
+    mensaje: (apiError.message || '').trim() || 'El pedido ya tenía alguno de los productos que añade. ¿Los añade igualmente en otra línea?',
+    puedeConfirmar: (detalles.puedeConfirmar ?? detalles.PuedeConfirmar) !== false
+  };
+}
+
+// ---- NestoApp#310 / NestoAPI#538: el pedido se queda sin líneas ----
+
+export const TITULO_PEDIDO_SIN_LINEAS = 'Pedido sin líneas';
+export const SI_QUEDA_SIN_LINEAS_BORRAR = 'Borrar';
+export const AVISO_PEDIDO_BORRADO = 'PedidoBorrado';
+
+export interface PedidoSinLineas {
+  mensaje: string;
+  puedeBorrarse: boolean;
+}
+
+/**
+ * Si el error es el 409 PEDIDO_SIN_LINEAS al modificar, su mensaje y si la API deja borrarlo (reenviando el mismo PUT
+ * con `SiQuedaSinLineas = "Borrar"`). Si no deja, el mensaje ya dice por qué.
+ */
+export function leerPedidoSinLineas(error: any): PedidoSinLineas | null {
+  const apiError = error?.apiError?.error;
+  if (!apiError || apiError.code !== ApiErrorCode.PEDIDO_SIN_LINEAS) {
+    return null;
+  }
+  const detalles = apiError.details || {};
+  return {
+    mensaje: (apiError.message || '').trim() || 'El pedido se quedaría sin ninguna línea y no se ha guardado. Deje al menos una línea.',
+    puedeBorrarse: (detalles.puedeBorrarse ?? detalles.PuedeBorrarse) === true
+  };
+}
+
+export function preguntaPedidoSinLineas(numero: number | string): string {
+  return `El pedido ${numero} se ha quedado sin líneas. ¿Quiere borrarlo?`;
+}
+
+/** true si la respuesta del PUT dice que el pedido, al quedarse sin líneas, se ha borrado. */
+export function seHaBorradoAlGuardar(respuesta: any): boolean {
+  return (respuesta?.PedidoBorrado ?? respuesta?.pedidoBorrado) === true;
+}
+
+/** El texto del aviso «PedidoBorrado» de la respuesta; si no viene, el mismo de la API. */
+export function mensajePedidoBorradoAlGuardar(respuesta: any, numero: number | string): string {
+  const aviso = (respuesta?.Avisos ?? respuesta?.avisos ?? []).find((a: any) => (a?.Tipo ?? a?.tipo) === AVISO_PEDIDO_BORRADO);
+  return ((aviso?.Mensaje ?? aviso?.mensaje) || '').toString().trim() || `El pedido ${numero} se ha quedado sin líneas y se ha borrado.`;
+}
+
+/**
+ * La misma pregunta de las inscripciones a eventos que al borrar (#305), cuando llega en un PUT que borra el pedido
+ * por haberse quedado sin líneas. Se repite con `ConfirmarAnularInscripcionesEventos = true`.
+ */
+export function leerInscripcionesAlGuardar(error: any): string | null {
+  return leerBorradoConInscripciones(error);
+}
